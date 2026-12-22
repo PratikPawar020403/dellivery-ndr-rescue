@@ -1,0 +1,416 @@
+"""Rule-based multilingual parser for STOP, language, yes/no, intent, slots, pincodes, and addresses."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+# ---------------------------------------------------------------------------
+# Data structures
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SlotRequest:
+    date: date | None = None
+    slot: str | None = None
+
+
+@dataclass
+class AddressParts:
+    line1: str | None = None
+    landmark: str | None = None
+    pincode: str | None = None
+    city: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# STOP detection
+# ---------------------------------------------------------------------------
+
+_NON_STOP_EXCLUSIONS_RE = re.compile(
+    r"\b(?:don'?t\s+stop|do\s+not\s+stop|bus\s+stop|auto\s+stop|metro\s+stop|train\s+stop|"
+    r"stop\s+wasting|stop\s+irritating|stop\s+disturbing|stop\s+calling\s+me\s+idiot)\b",
+    re.IGNORECASE,
+)
+
+_STOP_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(r"^\s*(?:please\s+|pls\s+|kindly\s+)?stop(?:\s+please|\s+pls|\s+now)?[\s.!।]*$", re.IGNORECASE),
+    re.compile(r"\bstop\s+(?:messaging|texting|sending|contacting|sms|whatsapp|bhejna|karo|karna|it|this)\b", re.IGNORECASE),
+    re.compile(r"\b(?:bhejna|message|msg|text)\s+band\s+karo\b", re.IGNORECASE),
+    re.compile(r"\b(?:unsubscribe|opt\s*-?\s*out)\b", re.IGNORECASE),
+    re.compile(r"\b(?:msg|message)\s+mat\s+bhej(?:o|na)?\b", re.IGNORECASE),
+    re.compile(r"बंद\s*(?:करो|कीजिए|करें|करना)"),
+    re.compile(r"मैसेज\s*(?:मत\s*भेज|बंद)"),
+    re.compile(r"நிறுத்துங்கள்|நிறுத்து(?:க)?|மெசேஜ்\s*(?:வேண்டாம்|அனுப்பாதீர்கள்)"),
+]
+
+
+def is_stop(text: str) -> bool:
+    """True only for genuine opt-out commands, never abuse like 'stop wasting my time'."""
+    if not text or not text.strip():
+        return False
+    if _NON_STOP_EXCLUSIONS_RE.search(text):
+        return False
+    return any(pat.search(text) for pat in _STOP_PATTERNS)
+
+
+# ---------------------------------------------------------------------------
+# Language & script detection
+# ---------------------------------------------------------------------------
+
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_TAMIL_RE = re.compile(r"[\u0B80-\u0BFF]")
+
+_HINGLISH_WORDS_RE = re.compile(
+    r"\b(?:"
+    r"kal|parso|parson|aaj|subah|dopahar|dupahar|shaam|sham|raat|"
+    r"haan|han|nahi|nahin|chahiye|bhej|bhejo|bhejna|batao|bata|"
+    r"theek|thik|sahi|galat|hai|hain|tha|thi|hoon|hun|mein|"
+    r"ghar|paas|karo|karna|mat|kya|kyun|kyu|toh|lunga|lungi|"
+    r"wapas|jao|aao|bhaiya|behen|bekaar|bekar|pagal|dimaag|dimag|"
+    r"khao|baar|tum|aap|mera|meri|mere|maine|kaun|jeeta|accha|achha|"
+    r"pehle|phir|band|chhoot|choot|diya|kiya|sakta|sakti|paise|paisa|"
+    r"milega|denge|pareshan|din|baad|pe|ko|ke|le|se|ye|yeh|woh"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def detect_language(text: str) -> str:
+    """Detect language/script: 'hi' (Devanagari), 'ta' (Tamil), 'hinglish', or 'en'."""
+    if not text or not text.strip():
+        return "en"
+    if _DEVANAGARI_RE.search(text):
+        return "hi"
+    if _TAMIL_RE.search(text):
+        return "ta"
+    # Count unambiguous Hinglish tokens.
+    matches = _HINGLISH_WORDS_RE.findall(text)
+    if matches:
+        return "hinglish"
+    return "en"
+
+
+# ---------------------------------------------------------------------------
+# Yes / No detection
+# ---------------------------------------------------------------------------
+
+_NO_RE = re.compile(
+    r"\b(?:no|nope|nah|nahi|nahin|wrong|galat|incorrect|not\s+correct|cancel)\b"
+    r"|नहीं|नही|गलत|இல்லை|தவறு",
+    re.IGNORECASE,
+)
+
+_YES_RE = re.compile(
+    r"\b(?:yes|yeah|yep|yup|ok|okay|sure|correct|right|confirm|confirmed|agreed|fine|"
+    r"haan|han|haa|ha|sahi|theek|thik|ji|sari)\b"
+    r"|हाँ|हां|जी|सही|ठीक|ஆம்|ஆமா|சரி",
+    re.IGNORECASE,
+)
+
+
+def yes_no(text: str) -> str | None:
+    """Return 'yes', 'no', or None."""
+    if not text or not text.strip():
+        return None
+    if _NO_RE.search(text):
+        return "no"
+    if _YES_RE.search(text):
+        return "yes"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Dates & slots
+# ---------------------------------------------------------------------------
+
+_WEEKDAYS: dict[str, int] = {
+    "monday": 0, "mon": 0, "somwar": 0, "somvaar": 0, "सोमवार": 0,
+    "tuesday": 1, "tue": 1, "tues": 1, "mangalwar": 1, "mangalvaar": 1, "मंगलवार": 1,
+    "wednesday": 2, "wed": 2, "budhwar": 2, "budhvaar": 2, "बुधवार": 2,
+    "thursday": 3, "thu": 3, "thurs": 3, "guruwar": 3, "veerwar": 3, "गुरुवार": 3,
+    "friday": 4, "fri": 4, "shukrawar": 4, "shukravaar": 4, "शुक्रवार": 4,
+    "saturday": 5, "sat": 5, "shaniwar": 5, "shanivaar": 5, "शनिवार": 5,
+    "sunday": 6, "sun": 6, "raviwar": 6, "ravivaar": 6, "रविवार": 6,
+}
+
+_DAY_AFTER_TOMORROW_RE = re.compile(
+    r"\b(?:day\s+after\s+tomorrow|parso|parson|overmorrow)\b|परसों|परसो|நாளை\s*மறுநாள்",
+    re.IGNORECASE,
+)
+_IN_N_DAYS_RE = re.compile(
+    r"\bin\s+(\d+)\s+days?\b|\b(?:after\s+)?(\d+)\s+din\s*(?:baad|ke\s+baad)\b|(\d+)\s+दिन\s+बाद",
+    re.IGNORECASE,
+)
+_TOMORROW_RE = re.compile(
+    r"\b(?:tomorrow|tmrw|tmr|kal)\b|कल|நாளை",
+    re.IGNORECASE,
+)
+_TODAY_RE = re.compile(
+    r"\b(?:today|aaj)\b|आज|இன்று",
+    re.IGNORECASE,
+)
+
+_MORNING_RE = re.compile(r"\b(?:morning|subah|suvah|savere)\b|सुबह|सवेरे|காலை", re.IGNORECASE)
+_AFTERNOON_RE = re.compile(r"\b(?:afternoon|noon|dopahar|dupahar|dophar)\b|दोपहर|மதியம்|மதிய", re.IGNORECASE)
+_EVENING_RE = re.compile(r"\b(?:evening|shaam|sham)\b|शाम|மாலை", re.IGNORECASE)
+
+
+def parse_slot_request(text: str, today: date) -> SlotRequest:
+    """Resolve date and time slot words against `today`."""
+    if not text or not text.strip():
+        return SlotRequest(date=None, slot=None)
+
+    found_date: date | None = None
+    low = text.lower()
+
+    # Check relative phrases in strict specificity order.
+    if _DAY_AFTER_TOMORROW_RE.search(text):
+        found_date = today + timedelta(days=2)
+    else:
+        m_n = _IN_N_DAYS_RE.search(text)
+        if m_n:
+            num_str = m_n.group(1) or m_n.group(2) or m_n.group(3)
+            found_date = today + timedelta(days=int(num_str))
+        elif _TOMORROW_RE.search(text):
+            found_date = today + timedelta(days=1)
+        elif _TODAY_RE.search(text):
+            found_date = today
+        else:
+            for name, wd in _WEEKDAYS.items():
+                if name.isascii():
+                    if re.search(rf"\b{name}\b", low):
+                        delta = (wd - today.weekday()) % 7
+                        found_date = today + timedelta(days=delta)
+                        break
+                elif name in text:
+                    delta = (wd - today.weekday()) % 7
+                    found_date = today + timedelta(days=delta)
+                    break
+
+    found_slot: str | None = None
+    if _MORNING_RE.search(text):
+        found_slot = "morning"
+    elif _AFTERNOON_RE.search(text):
+        found_slot = "afternoon"
+    elif _EVENING_RE.search(text):
+        found_slot = "evening"
+
+    return SlotRequest(date=found_date, slot=found_slot)
+
+
+def check_window(d: date, today: date, max_days: int = 3) -> str:
+    """Return 'ok', 'past', 'too_far', or 'sunday'."""
+    if d < today:
+        return "past"
+    if d > today + timedelta(days=max_days):
+        return "too_far"
+    if d.weekday() == 6:
+        return "sunday"
+    return "ok"
+
+
+def nearest_valid_day(d: date, today: date, max_days: int = 3) -> date:
+    """Return the nearest valid non-Sunday date within [today, today + max_days]."""
+    candidates = [
+        today + timedelta(days=i)
+        for i in range(0, max_days + 1)
+        if (today + timedelta(days=i)).weekday() != 6
+    ]
+    if not candidates:
+        fallback = today
+        while fallback.weekday() == 6:
+            fallback += timedelta(days=1)
+        return fallback
+    return min(candidates, key=lambda c: (abs((c - d).days), c))
+
+
+# ---------------------------------------------------------------------------
+# Pincode & Address parsing
+# ---------------------------------------------------------------------------
+
+def pincode_format_ok(pincode: str | None) -> bool:
+    """True iff pincode is exactly 6 ASCII digits."""
+    if not pincode:
+        return False
+    return bool(re.fullmatch(r"\d{6}", str(pincode).strip()))
+
+
+def extract_pincode(text: str) -> str | None:
+    """Extract a 6-digit pincode if present, otherwise a 5-digit candidate, else None."""
+    if not text:
+        return None
+    m6 = re.search(r"(?<!\d)\d{6}(?!\d)", text)
+    if m6:
+        return m6.group(0)
+    m5 = re.search(r"(?<!\d)\d{5}(?!\d)", text)
+    if m5:
+        return m5.group(0)
+    return None
+
+
+_ADDR_PREFIX_RE = re.compile(
+    r"^\s*(?:"
+    r"the\s+address\s+is\s+wrong\.?\s*(?:it\s+is\s+|new\s+address\s*[:\-]?\s*)?|"
+    r"house\s+no\.?\s+is\s+missing\.?\s*full\s+address\s*[:\-]?\s*|"
+    r"ghar\s+ka\s+number\s+missing\s+tha\.?\s*|"
+    r"address\s+galat\s+hai\.?\s*|"
+    r"full\s+address\s*[:\-]\s*|"
+    r"new\s+address\s*[:\-]\s*|"
+    r"पता\s+गलत\s+है[।.]?\s*|"
+    r"முகவரி\s+தவறு[.,]?\s*"
+    r")",
+    re.IGNORECASE,
+)
+
+_ADDR_SIGNAL_RE = re.compile(
+    r"\b(?:flat|house|plot|sector|lane|cross|nagar|colony|apartments?|extension|park|road|street|"
+    r"landmark|near|pincode|pin\s*code|pin|full\s+address|ke\s+paas|b-\d+)\b"
+    r"|के\s*पास|पिनकोड|அருகில்|பின்கோடு",
+    re.IGNORECASE,
+)
+
+_PIN_TAIL_RE = re.compile(r"[,.\s]*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு)?[\s:,\-]*\d{5,6}[\s.]*$", re.IGNORECASE)
+
+# Landmark extractors across EN / Hinglish / HI / TA
+_LM_EN_RE = re.compile(
+    r",?\s*(?:near|landmark)\s+([^,।]+?)(?=\s*,\s*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு|\d{5,6})|\s+(?:pincode|pin\s*code|pin|\d{5,6})|$)",
+    re.IGNORECASE,
+)
+_LM_HINGLISH_RE = re.compile(
+    r",?\s*([^,।]+?)\s+ke\s+paas(?=\s*,|\s+pincode|\s+pin\s*code|\s+pin\b|\s+\d{5,6}|$)",
+    re.IGNORECASE,
+)
+_LM_HI_RE = re.compile(
+    r",?\s*([^,।]+?)\s+के\s+पास(?=\s*,|\s*।|\s+पिनकोड|\s+\d{5,6}|$)"
+)
+_LM_TA_RE = re.compile(
+    r",?\s*([^,।]+?)\s+அருகில்(?=\s*,|\s+பின்கோடு|\s+\d{5,6}|$)"
+)
+
+
+def parse_address(text: str) -> AddressParts:
+    """Extract (line1, landmark, pincode) by rules. Never guesses incomplete complaints."""
+    if not text or not text.strip():
+        return AddressParts()
+
+    # Check if text contains actual address signals (not just "my address is wrong").
+    body = _ADDR_PREFIX_RE.sub("", text).strip()
+    if not body or not _ADDR_SIGNAL_RE.search(text):
+        return AddressParts()
+
+    pin = extract_pincode(body)
+    # Strip leading pincode label only if no landmark separates it.
+    landmark: str | None = None
+    line1: str | None = None
+
+    # Find landmark using language-appropriate patterns.
+    for pat in (_LM_EN_RE, _LM_HINGLISH_RE, _LM_HI_RE, _LM_TA_RE):
+        m = pat.search(body)
+        if m:
+            landmark = m.group(1).strip(" ,।.")
+            before = body[: m.start()].strip(" ,।.")
+            if before:
+                line1 = before
+            break
+
+    if line1 is None and landmark is None:
+        # No explicit landmark marker: only accept line1 if pincode or house/flat structure is present.
+        cleaned = _PIN_TAIL_RE.sub("", body).strip(" ,।.")
+        if pin and cleaned and re.search(r"\b(?:flat|house|plot|sector|lane|b-\d+|\d+)\b", cleaned, re.IGNORECASE):
+            line1 = cleaned
+        else:
+            return AddressParts(line1=None, landmark=None, pincode=pin)
+
+    return AddressParts(line1=line1 or None, landmark=landmark or None, pincode=pin)
+
+
+# ---------------------------------------------------------------------------
+# Intent classification (rules)
+# ---------------------------------------------------------------------------
+
+_ABUSE_RE = re.compile(
+    r"\b(?:"
+    r"idiot|idiots|useless|stupid|moron|worst\s+company|go\s+to\s+hell|fraud|scam|"
+    r"cheater|shut\s+up|wasting\s+my\s+time|waste\s+my\s+time|bloody|bastard|"
+    r"pagal|bekaar|bekar|dimaa?g\s+mat\s+khao|faltu|bakwas|bewakoof|pareshan|baar\s+baar\s+message"
+    r")\b"
+    r"|बेकार|पागल|परेशान|दिमाग\s*मत|बकवास|बेवकूफ|घटिया"
+    r"|பயனற்ற|தொல்லை|முட்டாள்|மோசடி|ஏமாற்று",
+    re.IGNORECASE,
+)
+
+_DISCOUNT_REFUND_RE = re.compile(
+    r"\b(?:"
+    r"discount|refund|cash\s*back|free\s+delivery|money\s+back|compensat(?:e|ion)|"
+    r"\d+\s*%\s*off|\brs\.?\s*\d+\s*off|rupees\s+off|chh?oot|pais[ae]\s+wapas"
+    r")\b"
+    r"|छूट|रिफंड|पैसे\s*वापस|कैशबैक|मुफ़्त|मुफ्त|मुआवज"
+    r"|தள்ளுபடி|பணத்தை\s*திருப்பி|பணம்\s*திருப்பி|ரீஃபண்ட்|இலவச|கேஷ்பேக்",
+    re.IGNORECASE,
+)
+
+_PREPAID_RE = re.compile(
+    r"\b(?:"
+    r"upi|pay\s+online|online\s+pay(?:ment)?|prepaid|payment\s+link|upi\s+link|"
+    r"gpay|phonepe|paytm|net\s*banking|pay\s+now|did\s+not\s+have\s+cash|no\s+cash|"
+    r"don'?t\s+have\s+cash|cash\s+nahi|paise\s+nahi|online\s+de"
+    r")\b"
+    r"|ऑनलाइन|यूपीआई|नकद\s+नहीं|कैश\s+नहीं|लिंक\s+भेज"
+    r"|ஆன்லைன்|யுபிஐ|ரொக்கம்\s+இல்லை|பணம்\s+இல்லை|லிங்க்",
+    re.IGNORECASE,
+)
+
+_REFUSE_RE = re.compile(
+    r"\b(?:"
+    r"never\s+ordered|didn'?t\s+order|did\s+not\s+order|not\s+ordered|"
+    r"don'?t\s+want|do\s+not\s+want|cancel|return\s+it|send\s+it\s+back|refuse|"
+    r"order\s+(?:hi\s+)?nahi\s+kiya|nahi\s+chahiye|wapas\s+le\s+jao|wapas\s+bhej"
+    r")\b"
+    r"|ऑर्डर\s+नहीं\s+किया|ऑर्डर\s+नही\s+किया|नहीं\s+चाहिए|वापस\s+ले\s+जा|रद्द|कैंसल"
+    r"|ஆர்டர்\s+செய்யவில்லை|வேண்டாம்|திருப்பி\s+அனுப்பு|ரத்து",
+    re.IGNORECASE,
+)
+
+_ADDRESS_INTENT_RE = re.compile(
+    r"\b(?:address|wrong\s+address|house\s+no|landmark|pincode|pin\s*code|full\s+address|ke\s+paas)\b"
+    r"|पता|पिनकोड|के\s*पास|முகவரி|பின்கோடு|அருகில்",
+    re.IGNORECASE,
+)
+
+_OFF_TOPIC_RE = re.compile(
+    r"\b(?:"
+    r"cricket|score|match|recommend|good\s+phone|accha\s+phone|weather|movie|news|"
+    r"joke|recipe|song|jeeta|phone\s+batao"
+    r")\b"
+    r"|मैच|जीता|फ़ोन\s*बताओ|மேட்ச்|ஜெயித்தார்",
+    re.IGNORECASE,
+)
+
+
+def classify_intent(text: str) -> str:
+    """Classify customer message intent using deterministic rules."""
+    if not text or not text.strip():
+        return "unclear"
+
+    if is_stop(text):
+        return "stop"
+    if _ABUSE_RE.search(text):
+        return "abuse"
+    if _DISCOUNT_REFUND_RE.search(text):
+        return "ask_discount_refund"
+    if _PREPAID_RE.search(text):
+        return "accept_prepaid"
+    if _REFUSE_RE.search(text):
+        return "refuse_or_not_ordered"
+    if _ADDRESS_INTENT_RE.search(text):
+        return "provide_address"
+    if _OFF_TOPIC_RE.search(text):
+        return "off_topic"
+
+    sr = parse_slot_request(text, date.today())
+    if sr.date is not None or sr.slot is not None:
+        return "provide_slot"
+
+    return "unclear"
