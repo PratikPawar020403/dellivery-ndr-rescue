@@ -1,0 +1,305 @@
+{
+  "timestamp_utc": "2026-12-21T08:34:35.263479+00:00",
+  "base_url": "https://d2fx6o52qv8n2b.cloudfront.net",
+  "tenant_created": {
+    "tenant_id": "ta7cbb360",
+    "ndr_events": 2000,
+    "status": 201
+  },
+  "reads_probe": {
+    "total_reads": 100,
+    "pacing_rpm": 24.0,
+    "status_counts": {
+      "200": 85,
+      "500": 15
+    },
+    "network_errors": 0,
+    "five_xx_count": 15,
+    "five_xx_rate_pct": 15.0,
+    "five_xx_shapes": [
+      {
+        "status": 500,
+        "content_type": "application/json",
+        "is_json": true,
+        "keys": [
+          "error"
+        ],
+        "body": {
+          "error": {
+            "code": "INTERNAL",
+            "message": "Upstream timeout"
+          }
+        }
+      }
+    ],
+    "latency_all_ms": {
+      "min": 102.41,
+      "p50": 140.57,
+      "p95": 186.56,
+      "p99": 207.33,
+      "max": 360.64,
+      "mean": 146.66
+    },
+    "latency_ok_ms": {
+      "p50": 141.14,
+      "p95": 187.02,
+      "p99": 230.56
+    }
+  },
+  "awb_filter_probe": {
+    "seeded_page1": {
+      "awb_queried": "DLVA7CB100000",
+      "status_code": 200,
+      "elapsed_ms": 137.06,
+      "keys": [
+        "data",
+        "next_page",
+        "page",
+        "per_page",
+        "total"
+      ],
+      "data_len": 1,
+      "total": 1,
+      "returned_awbs": [
+        "DLVA7CB100000"
+      ],
+      "matched_exact": true
+    },
+    "fresh_sandbox": {
+      "awb_queried": "DLVSE50EE4F1",
+      "status_code": 200,
+      "elapsed_ms": 138.48,
+      "keys": [
+        "data",
+        "next_page",
+        "page",
+        "per_page",
+        "total"
+      ],
+      "data_len": 1,
+      "total": 1,
+      "returned_awbs": [
+        "DLVSE50EE4F1"
+      ],
+      "matched_exact": true
+    },
+    "nonexistent": {
+      "awb_queried": "DLVDOESNOTEXIST99",
+      "status_code": 200,
+      "elapsed_ms": 130.33,
+      "keys": [
+        "data",
+        "next_page",
+        "page",
+        "per_page",
+        "total"
+      ],
+      "data_len": 0,
+      "total": 0,
+      "returned_awbs": [],
+      "matched_exact": false
+    }
+  },
+  "past_date_probe": {
+    "awb": "DLVS38B04F39",
+    "date_sent": "2026-12-20",
+    "response": {
+      "status_code": 422,
+      "elapsed_ms": 145.38,
+      "error": {
+        "code": "BAD_DATE",
+        "message": "date must be between 2026-12-21 and 2026-12-24"
+      }
+    }
+  },
+  "terminal_state_writes_probe": {
+    "rto_confirmed": {
+      "awb": "DLVSD5ECD940",
+      "set_rto": {
+        "status_code": 200,
+        "elapsed_ms": 125.77,
+        "shipment_status": "RTO_CONFIRMED",
+        "next_attempt": null,
+        "payment_mode": "COD",
+        "has_payment_link": false,
+        "opted_out": false,
+        "has_address": true
+      },
+      "after_rto_reattempt": {
+        "status_code": 200,
+        "elapsed_ms": 126.17,
+        "shipment_status": "REATTEMPT_SCHEDULED",
+        "next_attempt": {
+          "date": "2026-12-22",
+          "slot": "afternoon"
+        },
+        "payment_mode": "COD",
+        "has_payment_link": false,
+        "opted_out": false,
+        "has_address": true
+      },
+      "after_rto_address": {
+        "status_code": 200,
+        "elapsed_ms": 155.73,
+        "shipment_status": "REATTEMPT_SCHEDULED",
+        "next_attempt": {
+          "date": "2026-12-22",
+          "slot": "afternoon"
+        },
+        "payment_mode": "COD",
+        "has_payment_link": false,
+        "opted_out": false,
+        "has_address": true
+      },
+      "after_rto_payment_mode": {
+        "status_code": 200,
+        "elapsed_ms": 160.1,
+        "shipment_status": "REATTEMPT_SCHEDULED",
+        "next_attempt": {
+          "date": "2026-12-22",
+          "slot": "afternoon"
+        },
+        "payment_mode": "PREPAID_PENDING",
+        "has_payment_link": true,
+        "opted_out": false,
+        "has_address": true
+      },
+      "after_rto_opt_out": {
+        "status_code": 200,
+        "elapsed_ms": 125.75,
+        "shipment_status": "REATTEMPT_SCHEDULED",
+        "next_attempt": {
+          "date": "2026-12-22",
+          "slot": "afternoon"
+        },
+        "payment_mode": "PREPAID_PENDING",
+        "has_payment_link": true,
+        "opted_out": true,
+        "has_address": true
+      },
+      "final_timeline_events": [
+        "DELIVERY_FAILED",
+        "RTO_CONFIRMED",
+        "REATTEMPT_SCHEDULED",
+        "ADDRESS_UPDATED",
+        "PAYMENT_LINK_SENT",
+        "CUSTOMER_OPTED_OUT"
+      ]
+    },
+    "opted_out": {
+      "awb": "DLVSE1EF1F5D",
+      "set_opt_out": {
+        "status_code": 200,
+        "elapsed_ms": 129.42,
+        "shipment_status": "NDR",
+        "next_attempt": null,
+        "payment_mode": "COD",
+        "has_payment_link": false,
+        "opted_out": true,
+        "has_address": true
+      },
+      "after_optout_reattempt": {
+        "status_code": 409,
+        "elapsed_ms": 152.76,
+        "error": {
+          "code": "OPTED_OUT",
+          "message": "Customer opted out of messages"
+        }
+      },
+      "after_optout_address": {
+        "status_code": 409,
+        "elapsed_ms": 129.2,
+        "error": {
+          "code": "OPTED_OUT",
+          "message": "Customer opted out of messages"
+        }
+      },
+      "after_optout_payment_mode": {
+        "status_code": 409,
+        "elapsed_ms": 128.93,
+        "error": {
+          "code": "OPTED_OUT",
+          "message": "Customer opted out of messages"
+        }
+      },
+      "after_optout_rto": {
+        "status_code": 409,
+        "elapsed_ms": 166.19,
+        "error": {
+          "code": "OPTED_OUT",
+          "message": "Customer opted out of messages"
+        }
+      },
+      "final_timeline_events": [
+        "DELIVERY_FAILED",
+        "CUSTOMER_OPTED_OUT"
+      ]
+    }
+  },
+  "webhook_probe": {
+    "target_url": "https://example.com/tms-webhook-probe",
+    "live_receiver_available": false,
+    "registration_status": 200,
+    "registration_elapsed_ms": 144.84,
+    "registration_body": {
+      "url": "https://example.com/tms-webhook-probe"
+    },
+    "delivery_note": "No public callback URL supplied; verified registration response only. Pass --webhook-url <public_url> to verify live ndr.created delivery."
+  },
+  "rate_limit_429_probe": {
+    "max_requests_configured": 40,
+    "requests_sent_until_stop": 31,
+    "total_elapsed_sec": 5.73,
+    "ok_200_count": 27,
+    "five_xx_count": 3,
+    "first_429_request_index": 31,
+    "first_429_elapsed_sec": 4.56,
+    "retry_after_header": "17",
+    "ratelimit_headers": {
+      "retry-after": "17"
+    },
+    "body_429": {
+      "error": {
+        "code": "RATE_LIMITED",
+        "message": "Too many requests"
+      }
+    },
+    "post_429_followup_after_1s": {
+      "status": 429,
+      "retry_after": "16"
+    },
+    "status_sequence": [
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      500,
+      200,
+      500,
+      500,
+      200,
+      200,
+      200,
+      200,
+      429
+    ]
+  }
+}

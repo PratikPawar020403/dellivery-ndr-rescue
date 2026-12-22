@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# node
+node_modules/
+
+# local data
+*.db
+*.sqlite3
+logs/
+
+# pack data: uncomment to keep the client's large files out of the public repo
+pack/ndr_events.jsonl
+pack/client_brief.md
+pack/kickoff_transcript.md
