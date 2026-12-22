@@ -10,7 +10,13 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from app.store.db import Database
-from app.tms.client import TmsClient, TmsOptedOut, TmsTransientError, TmsValidationError
+from app.tms.client import (
+    TmsClient,
+    TmsError,
+    TmsOptedOut,
+    TmsTransientError,
+    TmsValidationError,
+)
 
 VALID_ACTIONS = {"reattempt", "address", "prepaid", "rto", "opt_out"}
 
@@ -64,6 +70,13 @@ class WriteService:
         digest = hashlib.sha256(f"{awb}|{action}|{canonical}".encode("utf-8")).hexdigest()
         return digest[:32]
 
+    @staticmethod
+    def _derive_generation_key(base_key: str, generation: int) -> str:
+        if generation == 0:
+            return base_key
+        digest = hashlib.sha256(f"{base_key}|gen:{generation}".encode("utf-8")).hexdigest()
+        return digest[:32]
+
     def _dispatch(self, awb: str, action: str, payload: dict[str, Any], key: str) -> dict[str, Any]:
         if action == "reattempt":
             return self._client.reattempt(
@@ -95,28 +108,48 @@ class WriteService:
     def _backoff(self, attempt: int) -> float:
         return self.BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)) + random.uniform(0.0, 0.15)
 
-    def _verify(self, awb: str, action: str, payload: dict[str, Any]) -> bool | None:
-        """Return True if matches, False if mismatch, None if read-back failed transiently."""
+    def _verify(self, awb: str, action: str, payload: dict[str, Any]) -> tuple[bool | None, str | None]:
+        """Return (matched, error_code): True/False on read, (None, code) on failure."""
         try:
             shipment = self._client.get_shipment(awb)
         except TmsTransientError:
-            return None
-        return _matches_expected(action, payload, shipment)
+            return None, "TRANSIENT"
+        except TmsError as exc:
+            return None, exc.code
+        return _matches_expected(action, payload, shipment), None
 
     def apply(self, awb: str, action: str, payload: dict[str, Any]) -> Result:
         if action not in VALID_ACTIONS:
             raise ValueError(f"Unsupported action: {action}")
 
-        key = self.make_key(awb, action, payload)
+        base_key = self.make_key(awb, action, payload)
+        history = self._db.get_intents_for_payload(awb, action, payload)
+        latest = history[-1] if history else None
 
-        # AC-8: skip duplicate write if already completed.
-        existing = self._db.get_intent(key)
-        if existing is not None and existing.status == "DONE":
-            return Result(status="DONE", error_code=None, key=key)
-
-        # AC-9: RTO_CONFIRMED and opted_out are terminal locally.
+        # Check terminal state BEFORE sending any new write (AC-9).
+        # If the exact same terminal action already succeeded, verify and return DONE.
         if self._db.is_shipment_terminal(awb):
-            return Result(status="BLOCKED", error_code="BLOCKED", key=key)
+            if latest is not None and latest.status == "DONE" and action in ("rto", "opt_out"):
+                return Result(status="DONE", error_code=None, key=latest.key)
+            return Result(status="BLOCKED", error_code="BLOCKED", key=base_key)
+
+        # AC-8 + A -> B -> A handling:
+        # If an earlier intent for this exact payload is DONE, verify the shipment's live state.
+        # - Already matches -> return DONE with NO write.
+        # - Changed away (e.g. A -> B -> A) -> issue a fresh intent with a new generation key.
+        key = base_key
+        if latest is not None and latest.status == "DONE":
+            verified, err_code = self._verify(awb, action, payload)
+            if verified is True:
+                return Result(status="DONE", error_code=None, key=latest.key)
+            if verified is None:
+                return Result(status="FAILED", error_code=err_code or "VERIFY_FAILED", key=latest.key)
+            # Live state no longer matches -> derive a fresh key so TMS won't replay old response.
+            gen = len(history)
+            key = self._derive_generation_key(base_key, gen)
+            while self._db.get_intent(key) is not None:
+                gen += 1
+                key = self._derive_generation_key(base_key, gen)
 
         # Persist PENDING intent before any network call.
         self._db.save_intent(key, awb, action, payload, status="PENDING", error_code=None, now=self._now())
@@ -130,20 +163,26 @@ class WriteService:
             except TmsOptedOut:
                 self._db.update_intent(key, status="REJECTED", error_code="OPTED_OUT", now=self._now())
                 return Result(status="REJECTED", error_code="OPTED_OUT", key=key)
-            except TmsTransientError:
-                # AC-6: check shipment state before retrying.
-                verified = self._verify(awb, action, payload)
+            except TmsTransientError as exc:
+                # AC-6: read back before retrying; if already applied, do not resend.
+                verified, _ = self._verify(awb, action, payload)
                 if verified is True:
                     self._db.update_intent(key, status="DONE", error_code=None, now=self._now())
                     return Result(status="DONE", error_code=None, key=key)
                 if attempt < self.MAX_ATTEMPTS:
-                    self._sleep(self._backoff(attempt))
+                    wait = self._backoff(attempt)
+                    if exc.retry_after is not None:
+                        wait = max(wait, exc.retry_after)
+                    self._sleep(wait)
                     continue
                 self._db.update_intent(key, status="FAILED", error_code="TRANSIENT", now=self._now())
                 return Result(status="FAILED", error_code="TRANSIENT", key=key)
+            except TmsError as exc:
+                self._db.update_intent(key, status="FAILED", error_code=exc.code, now=self._now())
+                return Result(status="FAILED", error_code=exc.code, key=key)
 
             # AC-7: a 200 alone is not proof; verify real shipment state.
-            verified = self._verify(awb, action, payload)
+            verified, err_code = self._verify(awb, action, payload)
             if verified is True:
                 self._db.update_intent(key, status="DONE", error_code=None, now=self._now())
                 return Result(status="DONE", error_code=None, key=key)
@@ -151,7 +190,11 @@ class WriteService:
                 self._db.update_intent(key, status="MISMATCH", error_code="MISMATCH", now=self._now())
                 return Result(status="MISMATCH", error_code="MISMATCH", key=key)
 
-            # Read-back itself failed transiently after 200; retry verification/write on next iteration.
+            # Read-back failed after 200.
+            if err_code not in (None, "TRANSIENT"):
+                self._db.update_intent(key, status="FAILED", error_code=err_code, now=self._now())
+                return Result(status="FAILED", error_code=err_code, key=key)
+
             if attempt < self.MAX_ATTEMPTS:
                 self._sleep(self._backoff(attempt))
                 continue

@@ -14,27 +14,32 @@ import httpx
 class TmsError(Exception):
     """Base error for TMS client failures."""
 
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code or "TMS_ERROR"
+        self.message = message
+
 
 class TmsValidationError(TmsError):
     """Raised on non-retryable HTTP 422 validation errors."""
 
     def __init__(self, code: str, message: str) -> None:
-        super().__init__(f"{code}: {message}")
-        self.code = code
-        self.message = message
+        super().__init__(f"{code}: {message}", code=code)
 
 
 class TmsOptedOut(TmsError):
     """Raised on non-retryable HTTP 409 when a customer has opted out."""
 
     def __init__(self, message: str = "Customer opted out of messages") -> None:
-        super().__init__(message)
-        self.code = "OPTED_OUT"
-        self.message = message
+        super().__init__(message, code="OPTED_OUT")
 
 
 class TmsTransientError(TmsError):
     """Raised when retries are exhausted on 5xx, 429, or network/timeout errors."""
+
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message, code="TRANSIENT")
+        self.retry_after = retry_after
 
 
 class RollingWindowLimiter:
@@ -169,7 +174,10 @@ class TmsClient:
             if 200 <= status < 300:
                 if not response.content:
                     return {}
-                return response.json()
+                try:
+                    return response.json()
+                except ValueError as exc:
+                    raise TmsError(f"Unparseable JSON response (HTTP {status})", code=f"HTTP_{status}") from exc
 
             if status == 422:
                 code, message = _extract_error(response)
@@ -185,7 +193,7 @@ class TmsClient:
                 if attempt < attempts:
                     self._sleep(wait)
                     continue
-                raise TmsTransientError(f"TMS rate limited after {attempts} attempts")
+                raise TmsTransientError(f"TMS rate limited after {attempts} attempts", retry_after=wait)
 
             if 500 <= status < 600:
                 code, _ = _extract_error(response)
@@ -196,7 +204,7 @@ class TmsClient:
                 raise TmsTransientError(f"TMS server error after {attempts} attempts: {last_err}")
 
             code, message = _extract_error(response)
-            raise TmsError(f"TMS unexpected HTTP {status}: {code} {message}")
+            raise TmsError(f"TMS unexpected HTTP {status}: {code} {message}", code=code)
 
         raise TmsTransientError(f"TMS request exhausted retries: {last_err}")
 

@@ -116,6 +116,33 @@ class Database:
             updated_at=row["updated_at"],
         )
 
+    def get_intents_for_payload(self, awb: str, action: str, payload: dict[str, Any]) -> list[WriteIntent]:
+        """All intents recorded for the exact (awb, action, canonical payload), oldest first."""
+        payload_json = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT key, awb, action, payload, status, error_code, created_at, updated_at
+                FROM write_intents
+                WHERE awb = ? AND action = ? AND payload = ?
+                ORDER BY rowid ASC
+                """,
+                (awb, action, payload_json),
+            ).fetchall()
+        return [
+            WriteIntent(
+                key=row["key"],
+                awb=row["awb"],
+                action=row["action"],
+                payload=json.loads(row["payload"]),
+                status=row["status"],
+                error_code=row["error_code"],
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
+            for row in rows
+        ]
+
     def is_shipment_terminal(self, awb: str) -> bool:
         """True if this shipment already has a confirmed RTO, opt-out, or 409 OPTED_OUT."""
         with self._lock:
