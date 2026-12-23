@@ -289,20 +289,34 @@ _ADDR_SIGNAL_RE = re.compile(
 _ADDR_DESIGNATORS = {
     "flat", "house", "plot", "door", "no", "no.", "#", "h.no", "h.no.", "hno",
     "apt", "apartment", "room", "unit", "block", "tower", "bldg", "building",
-    "villa", "shop", "office", "fl", "फ्लैट", "मकान", "घर", "வீடு", "பிளாட்",
+    "villa", "shop", "office", "fl", "ghar", "makan", "फ्लैट", "मकान", "घर", "வீடு", "பிளாட்",
 }
+
+_PHONE_DIGIT_RE = re.compile(r"(?<!\d)(?:(?:\+91|0091|91|0)[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}(?!\d)")
+
+_ADDR_SENT_BOUNDARY_RE = re.compile(
+    r"(?<!\bNo)(?<!\bno)(?<!\bOpp)(?<!\bopp)(?<!\bSt)(?<!\bDr)(?<!\bMr)(?<!\bMrs)[.।!]+",
+)
+
+_ADDR_LABEL_RE = re.compile(
+    r"(?:^|[\s,;.।!])(?:(?:my|the|new|full|updated|correct|current|also|and)\s+)*"
+    r"(?:address|pata|पता|முகவரி)\s*(?:is|hai|[:\-]|\s+)(?=\s*[A-Za-z0-9#\u0900-\u097F\u0B80-\u0BFF])",
+    re.IGNORECASE,
+)
 
 _FIRST_ADDR_NUM_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]{1,2}\-)?#?\d+[A-Za-z]?(?:/\d+[A-Za-z]?)?(?![A-Za-z0-9])")
 
 
 def _find_address_start(text: str) -> int | None:
-    """Find where the address begins by anchoring on its first non-pincode digit-bearing token
-    and stepping back over adjacent designator words (Flat, House, Plot, Door, No, #)."""
+    """Find where the address begins by anchoring on its first non-pincode, non-phone digit token
+    and stepping back over adjacent designator words (Flat, House, Plot, Door, No, Ghar, #)."""
     for m in _FIRST_ADDR_NUM_RE.finditer(text):
         tok = m.group(0)
         digits_only = re.sub(r"\D", "", tok)
-        # Skip standalone 5- or 6-digit pincode numbers (not a house number start).
-        if len(digits_only) in (5, 6) and tok.isdigit():
+        # Skip standalone 5- or 6-digit pincode numbers and 10+ digit phone numbers.
+        if tok.isdigit() and len(digits_only) in (5, 6):
+            continue
+        if len(digits_only) >= 10:
             continue
         start = m.start()
         # Step back over directly adjacent designator words (e.g. "Door No 5" -> "Door").
@@ -322,33 +336,48 @@ def _find_address_start(text: str) -> int | None:
 
 
 def _isolate_address_body(text: str) -> str:
-    """Anchor on the first house/flat/door number (stepping back over designators);
-    if the message has no digit at all, fall back to sentence/clause-based isolation."""
-    idx = _find_address_start(text)
-    if idx is not None:
-        return text[idx:].strip()
+    """Start after the last address label or after the last sentence break before the address
+    (without splitting 'No.'). Fall back to digit-anchored start."""
+    # Strip phone numbers before isolating so a phone number never becomes the address anchor.
+    cleaned = _PHONE_DIGIT_RE.sub(" ", text)
 
-    # Fallback when there is no digit in the message.
-    parts = [p.strip() for p in _ADDR_SENTENCE_SPLIT_RE.split(text) if p.strip()]
-    candidate = text.strip()
-    for i, part in enumerate(parts):
-        if _ADDR_BODY_SIGNAL_RE.search(part) and ("," in part or re.search(r"\d", part)):
-            candidate = ". ".join(parts[i:])
-            break
-    if ":" in candidate:
-        head, tail = candidate.rsplit(":", 1)
-        if tail.strip() and ("," in tail or re.search(r"\d", tail) or _ADDR_BODY_SIGNAL_RE.search(tail)):
-            if re.search(r"address|पता|முகவரி|full|new|correct", head, re.IGNORECASE):
-                candidate = tail.strip()
-    candidate = _ADDR_INTRO_CLAUSE_RE.sub("", candidate).strip()
+    # 1. If there is an explicit address label (e.g. "Address:", "address is", ", address "), take after the last one.
+    label_matches = list(_ADDR_LABEL_RE.finditer(cleaned))
+    if label_matches:
+        after_label = cleaned[label_matches[-1].end():].strip(" ,:;-।.")
+        if after_label and (
+            "," in after_label
+            or re.search(r"\d", after_label)
+            or _ADDR_BODY_SIGNAL_RE.search(after_label)
+        ):
+            # Ignore bare complaints like "wrong" / "galat hai" after a label.
+            if not re.fullmatch(r"(?:wrong|galat|hai|missing|incorrect|incorrect\.?|\s)+", after_label, re.IGNORECASE):
+                cleaned = after_label
+
+    # 2. Split on sentence boundaries (preserving "No.") and select the sentence containing the address/pin/landmark.
+    parts = [p.strip() for p in _ADDR_SENT_BOUNDARY_RE.split(cleaned) if p.strip()]
+    if len(parts) > 1:
+        for i in range(len(parts) - 1, -1, -1):
+            p = parts[i]
+            if (extract_pincode(p) or _ADDR_BODY_SIGNAL_RE.search(p)) and ("," in p or re.search(r"\d", p)):
+                cleaned = p
+                break
+
+    # 3. Anchor on the first house/flat/door/ghar number if present (so leading chatter in the same clause is dropped).
+    idx = _find_address_start(cleaned)
+    if idx is not None:
+        return cleaned[idx:].strip()
+
+    # 4. Strip any remaining leading intro clause like "It is ..." / "Address is ...".
+    candidate = _ADDR_INTRO_CLAUSE_RE.sub("", cleaned).strip()
     candidate = re.sub(r"^\s*it\s+is\s+", "", candidate, flags=re.IGNORECASE).strip()
     return candidate
 
 _PIN_TAIL_RE = re.compile(r"[,.\s]*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு)?[\s:,\-]*\d{5,6}[\s.]*$", re.IGNORECASE)
 
-# Landmark extractors across EN / Hinglish / HI / TA
+# Landmark extractors across EN / Hinglish / HI / TA (works even in the middle of an address)
 _LM_EN_RE = re.compile(
-    r",?\s*(?:near|landmark|opposite|opp\.?|behind|beside|next\s+to)\s+([^,।]+?)(?=\s*,\s*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு|\d{5,6})|\s+(?:pincode|pin\s*code|pin|\d{5,6})|$)",
+    r",?\s*(?:near|landmark|opposite|opp\.?|behind|beside|next\s+to)\s+([^,।]+?)(?=\s*,|\s+(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு|\d{5,6})|$)",
     re.IGNORECASE,
 )
 _LM_HINGLISH_RE = re.compile(
@@ -395,6 +424,10 @@ def parse_address(text: str) -> AddressParts:
             line1 = cleaned
         else:
             return AddressParts(line1=None, landmark=None, pincode=pin)
+
+    # Never let a phone number slip into line1.
+    if line1 and _PHONE_DIGIT_RE.search(line1):
+        line1 = None
 
     return AddressParts(line1=line1 or None, landmark=landmark or None, pincode=pin)
 

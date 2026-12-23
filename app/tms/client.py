@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import threading
 import time
@@ -9,6 +10,10 @@ from collections import deque
 from typing import Any, Callable
 
 import httpx
+
+# Never let httpx/httpcore log raw URLs containing pincodes or customer data.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 class TmsError(Exception):

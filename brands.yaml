@@ -1,0 +1,125 @@
+default:
+  tone: friendly
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Wakefit:
+  tone: formal
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Plum:
+  tone: friendly
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+boAt:
+  tone: friendly
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Sugar Cosmetics:
+  tone: friendly
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Mamaearth:
+  tone: friendly
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Bewakoof:
+  tone: friendly
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Lenskart Lite:
+  tone: formal
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
+
+Bombay Shaving Co:
+  tone: formal
+  allowed_actions:
+    - reattempt
+    - address
+    - prepaid
+    - rto
+  languages:
+    - en
+    - hinglish
+    - hi
+    - ta
+  max_reattempt_days: 3
