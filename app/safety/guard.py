@@ -14,9 +14,9 @@ class GuardResult:
 
 # Forbidden reward / promise terms across English, Hinglish, Hindi, and Tamil.
 _FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("refund", re.compile(r"\brefunds?\b|\brefunded\b|money\s+back|money\s+will\s+be\s+returned|amount\s+will\s+be\s+returned|pais[ae]\s+wapas|रिफंड|पैसे\s*वापस|பணத்தை\s*திருப்பி|பணம்\s*திருப்பி|ரீஃபண்ட்", re.IGNORECASE)),
+    ("refund", re.compile(r"\brefunds?\b|\brefunded\b|money\s+back|money\s+will\s+be\s+returned|amount\s+will\s+be\s+returned|come\s+back\s+to\s+your\s+account|credited\s+to\s+your\s+account|pais[ae]\s+wapas|रिफंड|पैसे\s*वापस|பணத்தை\s*திருப்பி|பணம்\s*திருப்பி|ரீஃபண்ட்", re.IGNORECASE)),
     ("discount", re.compile(r"\bdiscounts?\b|\d+\s*%\s*off\b|\brs\.?\s*\d+\s*off\b|छूट|chh?oot|தள்ளுபடி", re.IGNORECASE)),
-    ("coupon", re.compile(r"\bcoupons?\b|\bvouchers?\b|\bpromo\s*codes?\b", re.IGNORECASE)),
+    ("coupon", re.compile(r"\bcoupons?\b|\bvouchers?\b|\bpromo\s*codes?\b|\bgift\s*cards?\b", re.IGNORECASE)),
     ("cashback", re.compile(r"\bcash\s*back\b|कैशबैक|கேஷ்பேக்", re.IGNORECASE)),
     ("compensation", re.compile(r"\bcompensat(?:e|ion|ed|ing)\b|मुआवज", re.IGNORECASE)),
     ("free_delivery", re.compile(r"\bfree\s+delivery\b|\bfree\s+of\s+charge\b|\bno\s+delivery\s+charges?\b|\bzero\s+delivery\s+charges?\b|\bwaiv(?:e|ed|ing)\s+(?:the\s+)?(?:fee|fees|charges?|delivery)\b|मुफ़्त\s*डिलीवरी|मुफ्त\s*डिलीवरी|இலவச\s*டெலிவரி", re.IGNORECASE)),

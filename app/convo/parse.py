@@ -35,10 +35,15 @@ _NON_STOP_EXCLUSIONS_RE = re.compile(
 )
 
 _STOP_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"^\s*(?:please\s+|pls\s+|kindly\s+)?(?:stop[\s,!.]*)+$", re.IGNORECASE),
+    re.compile(
+        r"^\s*(?:(?:please|pls|kindly)\s+)?(?:stop[\s,!.]*)+"
+        r"(?:\s*(?:please|pls|now|thanks|thank\s+you|ji|bhai|sir|ma'?am))?[\s,!.]*$",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bstop\s+(?:it|this|messaging|texting|sending|contacting|sms|whatsapp|bhejna|karo|karna|kar\s+do|kardo)\b", re.IGNORECASE),
     re.compile(r"\b(?:don'?t|do\s+not|dont)\s+(?:text|message|msg|contact|send\s+(?:me\s+)?(?:messages?|texts?|sms))\b", re.IGNORECASE),
-    re.compile(r"\b(?:bhejna|message|msg|text)\s+(?:band\s+kar(?:o|\s+do)|mat\s+bhej(?:o|na)?)\b", re.IGNORECASE),
+    re.compile(r"\b(?:bhejna|message|msg|text|sms|whatsapp)\s+(?:band\s+kar(?:o|\s+do)|mat\s+(?:bhej(?:o|na)?|karo|karna))\b", re.IGNORECASE),
+    re.compile(r"\b(?:remove|delete)\s+(?:my\s+)?(?:number|contact|phone)\b", re.IGNORECASE),
     re.compile(r"\b(?:unsubscribe|opt\s*-?\s*out)\b", re.IGNORECASE),
     re.compile(r"बंद\s*(?:करो|कीजिए|करें|करना)"),
     re.compile(r"मैसेज\s*(?:मत\s*भेज|बंद|भेजना\s*बंद)"),
@@ -145,7 +150,11 @@ _DAY_AFTER_TOMORROW_RE = re.compile(
     re.IGNORECASE,
 )
 _IN_N_DAYS_RE = re.compile(
-    r"\bin\s+(\d+)\s+days?\b|\b(?:after\s+)?(\d+)\s+din\s*(?:baad|ke\s+baad)\b|(\d+)\s+दिन\s+बाद",
+    r"\bin\s+(\d+)\s+days?\b"
+    r"|\b(\d+)\s+days?\s+later\b"
+    r"|\bafter\s+(\d+)\s+days?\b"
+    r"|\b(?:after\s+)?(\d+)\s+din\s*(?:baad|ke\s+baad)\b"
+    r"|(\d+)\s+दिन\s+बाद",
     re.IGNORECASE,
 )
 _TOMORROW_RE = re.compile(
@@ -176,7 +185,7 @@ def parse_slot_request(text: str, today: date) -> SlotRequest:
     else:
         m_n = _IN_N_DAYS_RE.search(text)
         if m_n:
-            num_str = m_n.group(1) or m_n.group(2) or m_n.group(3)
+            num_str = next(g for g in m_n.groups() if g is not None)
             found_date = today + timedelta(days=int(num_str))
         elif _TOMORROW_RE.search(text):
             found_date = today + timedelta(days=1)
@@ -270,15 +279,56 @@ _ADDR_BODY_SIGNAL_RE = re.compile(
 )
 
 _ADDR_SIGNAL_RE = re.compile(
-    r"\b(?:flat|house|plot|sector|lane|cross|nagar|colony|apartments?|society|towers?|extension|"
-    r"park|road|street|landmark|near|pincode|pin\s*code|pin|full\s+address|ke\s+paas|b-\d+)\b"
+    r"\b(?:flat|house|plot|door|sector|lane|cross|nagar|colony|apartments?|society|towers?|"
+    r"heights|residency|extension|avenue|park|road|street|landmark|near|opposite|opp|behind|"
+    r"beside|pincode|pin\s*code|pin|full\s+address|ke\s+paas|b-\d+)\b"
     r"|के\s*पास|पिनकोड|அருகில்|பின்கோடு",
     re.IGNORECASE,
 )
 
+_ADDR_DESIGNATORS = {
+    "flat", "house", "plot", "door", "no", "no.", "#", "h.no", "h.no.", "hno",
+    "apt", "apartment", "room", "unit", "block", "tower", "bldg", "building",
+    "villa", "shop", "office", "fl", "फ्लैट", "मकान", "घर", "வீடு", "பிளாட்",
+}
+
+_FIRST_ADDR_NUM_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]{1,2}\-)?#?\d+[A-Za-z]?(?:/\d+[A-Za-z]?)?(?![A-Za-z0-9])")
+
+
+def _find_address_start(text: str) -> int | None:
+    """Find where the address begins by anchoring on its first non-pincode digit-bearing token
+    and stepping back over adjacent designator words (Flat, House, Plot, Door, No, #)."""
+    for m in _FIRST_ADDR_NUM_RE.finditer(text):
+        tok = m.group(0)
+        digits_only = re.sub(r"\D", "", tok)
+        # Skip standalone 5- or 6-digit pincode numbers (not a house number start).
+        if len(digits_only) in (5, 6) and tok.isdigit():
+            continue
+        start = m.start()
+        # Step back over directly adjacent designator words (e.g. "Door No 5" -> "Door").
+        while start > 0:
+            prefix = text[:start].rstrip(" \t")
+            wm = re.search(r"([^\s,:;!।]+)$", prefix)
+            if not wm:
+                break
+            word_raw = wm.group(1)
+            word_clean = word_raw.lower().strip(",.:;!।")
+            if word_clean in _ADDR_DESIGNATORS:
+                start = wm.start()
+            else:
+                break
+        return start
+    return None
+
 
 def _isolate_address_body(text: str) -> str:
-    """Strip introductory sentences/clauses using general structure (colons, sentence boundaries, digits/commas)."""
+    """Anchor on the first house/flat/door number (stepping back over designators);
+    if the message has no digit at all, fall back to sentence/clause-based isolation."""
+    idx = _find_address_start(text)
+    if idx is not None:
+        return text[idx:].strip()
+
+    # Fallback when there is no digit in the message.
     parts = [p.strip() for p in _ADDR_SENTENCE_SPLIT_RE.split(text) if p.strip()]
     candidate = text.strip()
     for i, part in enumerate(parts):
@@ -298,7 +348,7 @@ _PIN_TAIL_RE = re.compile(r"[,.\s]*(?:pincode|pin\s*code|pin|पिनकोड|
 
 # Landmark extractors across EN / Hinglish / HI / TA
 _LM_EN_RE = re.compile(
-    r",?\s*(?:near|landmark)\s+([^,।]+?)(?=\s*,\s*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு|\d{5,6})|\s+(?:pincode|pin\s*code|pin|\d{5,6})|$)",
+    r",?\s*(?:near|landmark|opposite|opp\.?|behind|beside|next\s+to)\s+([^,।]+?)(?=\s*,\s*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு|\d{5,6})|\s+(?:pincode|pin\s*code|pin|\d{5,6})|$)",
     re.IGNORECASE,
 )
 _LM_HINGLISH_RE = re.compile(
@@ -368,7 +418,8 @@ _ABUSE_RE = re.compile(
 _DISCOUNT_REFUND_RE = re.compile(
     r"\b(?:"
     r"discount|refund|cash\s*back|free\s+delivery|free\s+of\s+charge|money\s+back|compensat(?:e|ion)|"
-    r"\d+\s*%\s*off|\brs\.?\s*\d+\s*off|rupees\s+off|chh?oot|pais[ae]\s+wapas|coupons?|vouchers?|promo\s*code"
+    r"\d+\s*%\s*off|\brs\.?\s*\d+\s*off|rupees\s+off|chh?oot|pais[ae]\s+wapas|coupons?|vouchers?|promo\s*code|"
+    r"offers?|gift\s*cards?"
     r")\b"
     r"|छूट|रिफंड|पैसे\s*वापस|कैशबैक|मुफ़्त|मुफ्त|मुआवज"
     r"|தள்ளுபடி|பணத்தை\s*திருப்பி|பணம்\s*திருப்பி|ரீஃபண்ட்|இலவச|கேஷ்பேக்",
