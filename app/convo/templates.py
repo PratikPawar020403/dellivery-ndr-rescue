@@ -301,6 +301,26 @@ def guard_fallback(lang: str) -> str:
     }.get(ln, "I can help reschedule your delivery, update your address, or confirm a return.")
 
 
+def who_are_you(brand: str, lang: str) -> str:
+    ln = _norm_lang(lang)
+    return {
+        "en": f"Hi, this is Dellivery's automated delivery assistant reaching out about your COD order from {brand}. We can help reschedule delivery, update your address, or confirm a return.",
+        "hinglish": f"Namaste! Main Dellivery ka automated delivery assistant hoon, aapke {brand} ke COD order ke baare mein message kar raha hoon. Hum delivery reschedule, address update ya return mein madad kar sakte hain.",
+        "hi": f"नमस्ते! मैं Dellivery का डिलीवरी सहायक हूँ और आपके {brand} के COD ऑर्डर के संबंध में संपर्क कर रहा हूँ। हम डिलीवरी समय बदलने, पता अपडेट करने या वापसी में मदद कर सकते हैं।",
+        "ta": f"வணக்கம்! நான் Dellivery டெலிவரி உதவியாளர். உங்கள் {brand} COD ஆர்டர் தொடர்பாகத் தொடர்பு கொள்கிறேன். டெலிவரி நேரம் மாற்ற, முகவரி புதுப்பிக்க அல்லது திருப்பி அனுப்ப உதவ முடியும்.",
+    }.get(ln, f"Hi, this is Dellivery's delivery assistant for your {brand} COD order.")
+
+
+def handoff_to_ops(lang: str) -> str:
+    ln = _norm_lang(lang)
+    return {
+        "en": "I'm having trouble understanding your request, so I'm handing this over to our ops team. Someone will reach out to help you shortly.",
+        "hinglish": "Main aapka request sahi se samajh nahi pa raha hoon, isliye ise hamari ops team ko de raha hoon. Woh jald hi aapse sampark karenge.",
+        "hi": "मैं आपका अनुरोध ठीक से समझ नहीं पा रहा हूँ, इसलिए इसे हमारी ऑप्स टीम को भेज रहा हूँ। वे जल्द ही आपसे संपर्क करेंगे।",
+        "ta": "உங்கள் கோரிக்கையைச் சரியாகப் புரிந்து கொள்ள முடியவில்லை, எனவே இதை எங்கள் குழுவினரிடம் ஒப்படைக்கிறேன். அவர்கள் விரைவில் தொடர்பு கொள்வார்கள்.",
+    }.get(ln, "I'm handing this conversation over to our ops team to help you shortly.")
+
+
 def unclear(reason_code: str, lang: str) -> str:
     ln = _norm_lang(lang)
     if reason_code == "ADDRESS_ISSUE":

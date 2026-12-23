@@ -50,6 +50,7 @@ class Conversation:
     input_tokens: int = 0
     output_tokens: int = 0
     needs_attention: bool = False
+    unhelpful_streak: int = 0
     operator: str | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -107,6 +108,7 @@ class Database:
                     input_tokens INTEGER NOT NULL DEFAULT 0,
                     output_tokens INTEGER NOT NULL DEFAULT 0,
                     needs_attention INTEGER NOT NULL DEFAULT 0,
+                    unhelpful_streak INTEGER NOT NULL DEFAULT 0,
                     operator TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_conversations_awb ON conversations (awb);
@@ -299,6 +301,7 @@ class Database:
             input_tokens=int(row["input_tokens"]),
             output_tokens=int(row["output_tokens"]),
             needs_attention=bool(row["needs_attention"]),
+            unhelpful_streak=int(row["unhelpful_streak"]) if "unhelpful_streak" in row.keys() else 0,
             operator=row["operator"],
             messages=msgs,
             events=evts,
@@ -312,8 +315,8 @@ class Database:
                     cid, ndr_id, awb, brand, reason_code, state, mode, language,
                     city, customer_name, opted_out, rto_confirmed, created_at, updated_at,
                     resolved_at, last_customer_at, reminder_sent_at, pending_action, pending_payload,
-                    draft, refused_once, resolved_action, input_tokens, output_tokens, needs_attention, operator
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    draft, refused_once, resolved_action, input_tokens, output_tokens, needs_attention, unhelpful_streak, operator
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     conv.cid, conv.ndr_id, conv.awb, conv.brand, conv.reason_code,
@@ -324,7 +327,7 @@ class Database:
                     json.dumps(conv.pending_payload) if conv.pending_payload is not None else None,
                     json.dumps(conv.draft or {}),
                     int(conv.refused_once), conv.resolved_action,
-                    conv.input_tokens, conv.output_tokens, int(conv.needs_attention), conv.operator,
+                    conv.input_tokens, conv.output_tokens, int(conv.needs_attention), conv.unhelpful_streak, conv.operator,
                 ),
             )
             self._conn.commit()

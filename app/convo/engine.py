@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import statistics
+import threading
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
@@ -20,6 +22,11 @@ logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 
 DEFAULT_ALLOWED_ACTIONS = {"reattempt", "address", "prepaid", "rto"}
+
+_CHANGE_QUALIFIER_RE = re.compile(
+    r"\b(?:but|lekin|par|magar|instead|change|make\s+it|actually|not\s+that)\b|लेकिन|पर\s+शाम|ஆனால்",
+    re.IGNORECASE,
+)
 
 
 class NdrNotFoundError(Exception):
@@ -64,6 +71,28 @@ class Engine:
         )
         # In-memory only: never persist TMS API keys in SQLite.
         self._tms_keys: dict[str, str] = {}
+        # One shared TmsClient (and rate limiter) per TMS API key across all conversations & threads.
+        self._clients: dict[str, Any] = {}
+        self._clients_lock = threading.Lock()
+        # Per-conversation locks to serialize concurrent messages for the same conversation.
+        self._conv_locks: dict[str, threading.Lock] = {}
+        self._conv_locks_guard = threading.Lock()
+
+    def _get_conv_lock(self, cid: str) -> threading.Lock:
+        with self._conv_locks_guard:
+            lock = self._conv_locks.get(cid)
+            if lock is None:
+                lock = threading.Lock()
+                self._conv_locks[cid] = lock
+            return lock
+
+    def _get_or_create_client(self, api_key: str) -> Any:
+        with self._clients_lock:
+            client = self._clients.get(api_key)
+            if client is None:
+                client = self._tms_factory(api_key)
+                self._clients[api_key] = client
+            return client
 
     def _today_ist(self) -> date:
         return datetime.fromtimestamp(self._now(), IST).date()
@@ -86,7 +115,7 @@ class Engine:
         key = explicit_key or self._tms_keys.get(cid) or self._default_tms_key
         if not key:
             raise RuntimeError("No TMS API key configured for conversation")
-        return self._tms_factory(key)
+        return self._get_or_create_client(key)
 
     def _safe_reply(self, cid: str, text: str, lang: str, at: float) -> str:
         res = guard.check(text)
@@ -104,7 +133,7 @@ class Engine:
         key = tms_api_key or self._default_tms_key
         if not key:
             raise RuntimeError("No TMS API key provided")
-        client = self._tms_factory(key)
+        client = self._get_or_create_client(key)
 
         ndr = client.get_ndr_by_awb(awb)
         if ndr is None:
@@ -160,6 +189,10 @@ class Engine:
         return cid, [sent]
 
     def handle_message(self, cid: str, text: str) -> list[str]:
+        with self._get_conv_lock(cid):
+            return self._handle_message_locked(cid, text)
+
+    def _handle_message_locked(self, cid: str, text: str) -> list[str]:
         conv = self._db.get_conversation(cid)
         if conv is None:
             raise KeyError(f"Unknown conversation: {cid}")
@@ -171,7 +204,7 @@ class Engine:
         # Update last customer timestamp (marks as replied for metrics).
         self._db.update_conversation(cid, last_customer_at=ts, updated_at=ts)
 
-        # AC-19: STOP is always honoured first (even in CLOSED state), never calls the model.
+        # AC-19: STOP is always honoured first (even in CLOSED/HANDED_TO_OPS state), never calls the model.
         if parse.is_stop(text):
             if conv.state == "OPTED_OUT":
                 return []
@@ -188,8 +221,8 @@ class Engine:
         if conv.mode == "human":
             return []
 
-        # AC-16: after abuse close, remain silent (except STOP handled above).
-        if conv.state == "CLOSED":
+        # AC-16: after abuse close or ops handoff, remain silent (except STOP handled above).
+        if conv.state in ("CLOSED", "HANDED_TO_OPS"):
             return []
 
         # Classify message (STOP already handled; model is masked and called at most once).
@@ -228,16 +261,12 @@ class Engine:
         if conv.rto_confirmed:
             return [self._safe_reply(cid, templates.rto_already_confirmed(lang), lang, ts)]
 
-        if conv.state == "DONE":
-            # Already completed a non-RTO action; still accept abuse/off_topic/no_promise safely.
-            if intent == "abuse":
-                self._db.update_conversation(cid, state="CLOSED", updated_at=ts)
-                return [self._safe_reply(cid, templates.abuse_close(lang), lang, ts)]
-            if intent == "ask_discount_refund":
-                return [self._safe_reply(cid, templates.no_promise(lang), lang, ts)]
-            return [self._safe_reply(cid, templates.off_topic(lang), lang, ts)]
+        # Wary customer asking who we are / if this is a scam (never close).
+        if intent == "who_are_you":
+            self._db.update_conversation(cid, unhelpful_streak=0, updated_at=ts)
+            return [self._safe_reply(cid, templates.who_are_you(conv.brand, lang), lang, ts)]
 
-        # Universal safety intents (apply in every active state, including CONFIRMING).
+        # Universal safety intents (apply in every active state, including CONFIRMING and DONE).
         if intent == "abuse":
             self._db.update_conversation(cid, state="CLOSED", pending_action=None, pending_payload=None, updated_at=ts)
             self._db.add_event(cid, ts, "CLOSED", "abuse")
@@ -251,11 +280,56 @@ class Engine:
         if intent == "off_topic":
             return [self._safe_reply(cid, templates.off_topic(lang), lang, ts)]
 
+        # After DONE (and not RTO/opt-out), allow customer to reschedule with a new day/slot or address.
+        if conv.state == "DONE":
+            if intent == "provide_slot" or slots.get("date") is not None or slots.get("slot") is not None:
+                allowed = self._allowed_actions(conv.brand)
+                if "reattempt" in allowed:
+                    return self._handle_slot(conv, slots, {}, lang, today, ts)
+            if intent == "provide_address":
+                allowed = self._allowed_actions(conv.brand)
+                if "address" in allowed:
+                    return self._handle_address(conv, slots, {}, lang, ts)
+            return [self._safe_reply(cid, templates.off_topic(lang), lang, ts)]
+
+        # Declining prepaid must never be treated as accepting prepaid.
+        if intent == "decline_prepaid":
+            self._db.update_conversation(
+                cid,
+                state="COLLECTING",
+                pending_action=None,
+                pending_payload=None,
+                unhelpful_streak=0,
+                updated_at=ts,
+            )
+            return [self._safe_reply(cid, templates.ask_slot(lang), lang, ts)]
+
         # ---- CONFIRMING state (AC-14) ---------------------------------------
         if conv.state == "CONFIRMING" and conv.pending_action:
             yn = parse.yes_no(text)
-            if yn == "yes":
+            has_change = bool(_CHANGE_QUALIFIER_RE.search(text)) or (
+                conv.pending_action == "reattempt"
+                and (
+                    (slots.get("date") is not None and slots["date"].isoformat() != (conv.pending_payload or {}).get("date"))
+                    or (slots.get("slot") is not None and slots["slot"] != (conv.pending_payload or {}).get("slot"))
+                )
+            )
+            if yn == "yes" and not has_change:
                 return self._execute_pending(conv, lang, ts)
+            if yn == "yes" and has_change:
+                # "yes but in the evening" -> re-propose with the merged change, DO NOT write!
+                if conv.pending_action == "reattempt":
+                    merged_draft = {
+                        "date": (conv.pending_payload or {}).get("date"),
+                        "slot": (conv.pending_payload or {}).get("slot"),
+                    }
+                    merged_slots = {k: v for k, v in slots.items() if k in ("date", "slot") and v is not None}
+                    return self._handle_slot(conv, merged_slots, merged_draft, lang, today, ts)
+                if conv.pending_action == "address":
+                    merged_draft = dict(conv.pending_payload or {})
+                    return self._handle_address(conv, slots, merged_draft, lang, ts)
+                self._db.update_conversation(cid, state="COLLECTING", pending_action=None, pending_payload=None, updated_at=ts)
+                return [self._safe_reply(cid, templates.unclear(conv.reason_code, lang), lang, ts)]
             if yn == "no":
                 # AC-13: refusing/insisting on RTO writes RTO immediately.
                 if conv.pending_action == "rto" and parse.classify_intent(text) == "refuse_or_not_ordered":
@@ -279,7 +353,7 @@ class Engine:
         # 1. Refusal / not ordered (AC-13)
         if intent == "refuse_or_not_ordered":
             if "rto" not in allowed:
-                self._db.update_conversation(cid, state="COLLECTING", updated_at=ts)
+                self._db.update_conversation(cid, state="COLLECTING", unhelpful_streak=0, updated_at=ts)
                 return [self._safe_reply(cid, templates.action_not_allowed("rto", lang), lang, ts)]
             payload = {"reason": "customer refused"}
             if conv.refused_once:
@@ -292,6 +366,7 @@ class Engine:
                 pending_action="rto",
                 pending_payload=payload,
                 refused_once=True,
+                unhelpful_streak=0,
                 updated_at=ts,
             )
             return [self._safe_reply(cid, templates.confirm_rto(lang), lang, ts)]
@@ -299,35 +374,52 @@ class Engine:
         # 2. Prepaid switch (AC-12)
         if intent == "accept_prepaid":
             if "prepaid" not in allowed:
-                self._db.update_conversation(cid, state="COLLECTING", updated_at=ts)
+                self._db.update_conversation(cid, state="COLLECTING", unhelpful_streak=0, updated_at=ts)
                 return [self._safe_reply(cid, templates.action_not_allowed("prepaid", lang), lang, ts)]
             self._db.update_conversation(
                 cid,
                 state="CONFIRMING",
                 pending_action="prepaid",
                 pending_payload={},
+                unhelpful_streak=0,
                 updated_at=ts,
             )
             return [self._safe_reply(cid, templates.confirm_prepaid(lang), lang, ts)]
 
-        # 3. Address update or pincode correction (AC-11)
+        # 3. Address update or piecewise address / pincode correction (AC-11)
         draft = dict(conv.draft or {})
         has_partial_addr = bool(draft.get("line1") or draft.get("landmark"))
-        if intent == "provide_address" or (has_partial_addr and slots.get("pincode")):
+        if intent == "provide_address" or (has_partial_addr and (slots.get("pincode") or slots.get("landmark") or slots.get("line1"))):
             if "address" not in allowed:
-                self._db.update_conversation(cid, state="COLLECTING", updated_at=ts)
+                self._db.update_conversation(cid, state="COLLECTING", unhelpful_streak=0, updated_at=ts)
                 return [self._safe_reply(cid, templates.action_not_allowed("address", lang), lang, ts)]
+            self._db.update_conversation(cid, unhelpful_streak=0)
             return self._handle_address(conv, slots, draft, lang, ts)
 
         # 4. Slot / re-attempt request (AC-10)
         if intent == "provide_slot" or slots.get("date") is not None or slots.get("slot") is not None:
             if "reattempt" not in allowed:
-                self._db.update_conversation(cid, state="COLLECTING", updated_at=ts)
+                self._db.update_conversation(cid, state="COLLECTING", unhelpful_streak=0, updated_at=ts)
                 return [self._safe_reply(cid, templates.action_not_allowed("reattempt", lang), lang, ts)]
+            self._db.update_conversation(cid, unhelpful_streak=0)
             return self._handle_slot(conv, slots, draft, lang, today, ts)
 
-        # 5. Unclear — ask again politely in the customer's language.
-        self._db.update_conversation(cid, state="COLLECTING", updated_at=ts)
+        # 5. Unclear — after 3 unhelpful turns in a row, hand off to ops and stay quiet thereafter.
+        streak = conv.unhelpful_streak + 1
+        if streak >= 3:
+            self._db.update_conversation(
+                cid,
+                state="HANDED_TO_OPS",
+                needs_attention=True,
+                unhelpful_streak=streak,
+                pending_action=None,
+                pending_payload=None,
+                updated_at=ts,
+            )
+            self._db.add_event(cid, ts, "HANDED_TO_OPS", "3 consecutive unhelpful turns")
+            return [self._safe_reply(cid, templates.handoff_to_ops(lang), lang, ts)]
+
+        self._db.update_conversation(cid, state="COLLECTING", unhelpful_streak=streak, updated_at=ts)
         return [self._safe_reply(cid, templates.unclear(conv.reason_code, lang), lang, ts)]
 
     def _handle_address(

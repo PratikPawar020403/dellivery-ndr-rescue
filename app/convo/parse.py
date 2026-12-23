@@ -402,6 +402,11 @@ def parse_address(text: str) -> AddressParts:
     if not body or not _ADDR_SIGNAL_RE.search(text):
         return AddressParts()
 
+    # If the message is just a complaint like "the address is correct" / "my address is wrong" with no parts:
+    if re.search(r"\b(?:address|pata)\s+(?:is|hai)\s+(?:correct|right|wrong|ok|okay|fine|sahi|galat)\b", text, re.IGNORECASE):
+        if not extract_pincode(text) and not re.search(r"\b(?:near|landmark|opposite|behind|beside|ke\s+paas|flat|house|plot|door)\b", text, re.IGNORECASE):
+            return AddressParts()
+
     pin = extract_pincode(body)
     # Strip leading pincode label only if no landmark separates it.
     landmark: str | None = None
@@ -418,10 +423,13 @@ def parse_address(text: str) -> AddressParts:
             break
 
     if line1 is None and landmark is None:
-        # No explicit landmark marker: only accept line1 if pincode or house/flat structure is present.
+        # No explicit landmark marker: accept line1 if pincode or clear house/flat/door structure with a digit is present.
         cleaned = _PIN_TAIL_RE.sub("", body).strip(" ,।.")
-        if pin and cleaned and re.search(r"\b(?:flat|house|plot|sector|lane|b-\d+|\d+)\b", cleaned, re.IGNORECASE):
-            line1 = cleaned
+        if cleaned and re.search(r"\b(?:flat|house|plot|door|sector|lane|b-\d+|\d+)\b", cleaned, re.IGNORECASE):
+            if pin or ("," in cleaned and re.search(r"\d", cleaned)):
+                line1 = cleaned
+            else:
+                return AddressParts(line1=None, landmark=None, pincode=pin)
         else:
             return AddressParts(line1=None, landmark=None, pincode=pin)
 
@@ -436,6 +444,17 @@ def parse_address(text: str) -> AddressParts:
 # Intent classification (rules)
 # ---------------------------------------------------------------------------
 
+_IDENTITY_RE = re.compile(
+    r"\b(?:"
+    r"who\s+is\s+this|who\s+are\s+you|who\s+is\s+messaging|is\s+this\s+(?:a\s+)?scam|"
+    r"is\s+this\s+real|is\s+this\s+fake|is\s+this\s+legit|kaun\s+bol\s+raha|kaun\s+hai|"
+    r"kahan\s+se\s+bol|kisne\s+message"
+    r")\b"
+    r"|कौन\s+बोल\s+रहा|आप\s+कौन|यह\s+कौन"
+    r"|யார்\s+இது|நீங்கள்\s+யார்",
+    re.IGNORECASE,
+)
+
 _ABUSE_RE = re.compile(
     r"\b(?:"
     r"idiot|idiots|useless|stupid|moron|worst\s+company|go\s+to\s+hell|fraud|scam|"
@@ -445,6 +464,20 @@ _ABUSE_RE = re.compile(
     r")\b"
     r"|बेकार|पागल|परेशान|दिमाग\s*मत|बकवास|बेवकूफ|घटिया|चोर"
     r"|பயனற்ற|தொல்லை|முட்டாள்|மோசடி|ஏமாற்று",
+    re.IGNORECASE,
+)
+
+_DECLINE_PREPAID_NEG_RE = re.compile(
+    r"\b(?:"
+    r"don'?t\s+want\s+(?:to\s+)?(?:pay\s+)?(?:online|prepaid)|"
+    r"do\s+not\s+want\s+(?:to\s+)?(?:pay\s+)?(?:online|prepaid)|"
+    r"not\s+interested\s+in\s+(?:online|prepaid)|"
+    r"no\s+(?:online|prepaid)|"
+    r"(?:online|prepaid)\s+(?:nahi|nahin|mat|na\s+karo|karna\s+nahi)|"
+    r"nahi\s+(?:online|prepaid)|"
+    r"cash\s+hi|cash\s+only|only\s+cash"
+    r")\b"
+    r"|ऑनलाइन\s+नहीं|नकद\s+ही|ஆன்லைன்\s+வேண்டாம்",
     re.IGNORECASE,
 )
 
@@ -506,20 +539,31 @@ def classify_intent(text: str) -> str:
 
     if is_stop(text):
         return "stop"
+    if _IDENTITY_RE.search(text):
+        return "who_are_you"
     if _ABUSE_RE.search(text):
         return "abuse"
     if _DISCOUNT_REFUND_RE.search(text):
         return "ask_discount_refund"
     if _PREPAID_RE.search(text):
+        if _DECLINE_PREPAID_NEG_RE.search(text):
+            return "decline_prepaid"
         return "accept_prepaid"
     if _REFUSE_RE.search(text):
         return "refuse_or_not_ordered"
+
+    sr = parse_slot_request(text, date.today())
+    addr = parse_address(text)
     if _ADDRESS_INTENT_RE.search(text):
+        # "the address is correct, just come tomorrow evening" -> reschedule, not address update.
+        if (sr.date is not None or sr.slot is not None) and addr.line1 is None and addr.landmark is None and addr.pincode is None:
+            return "provide_slot"
+        return "provide_address"
+    if addr.line1 is not None or addr.landmark is not None:
         return "provide_address"
     if _OFF_TOPIC_RE.search(text):
         return "off_topic"
 
-    sr = parse_slot_request(text, date.today())
     if sr.date is not None or sr.slot is not None:
         return "provide_slot"
 
