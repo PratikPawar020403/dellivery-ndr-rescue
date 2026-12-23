@@ -22,10 +22,10 @@ class MaskResult:
 # Emails
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
-# Phone numbers: +91/0091/91 prefix optional, 10 digits with optional spaces/hyphens.
+# Phone numbers: +91/0091/91/0 prefix optional, 10 digits with optional spaces/hyphens.
 _PHONE_RE = re.compile(
-    r"(?<!\d)(?:(?:\+91|0091|91)[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}(?!\d)"
-    r"|(?<!\d)(?:\+91[\s\-]?)?\d{5}[\s\-]\d{5}(?!\d)"
+    r"(?<!\d)(?:(?:\+91|0091|91|0)[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}(?!\d)"
+    r"|(?<!\d)(?:(?:\+91|0)[\s\-]?)?\d{5}[\s\-]\d{5}(?!\d)"
     r"|(?<!\d)\d{3}[\s\-]\d{3}[\s\-]\d{4}(?!\d)"
 )
 

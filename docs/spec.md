@@ -69,7 +69,7 @@ States: `OPENED, COLLECTING, CONFIRMING, DONE, REMINDED, HANDED_TO_OPS, CLOSED, 
 - AC-16 (abuse): reply once politely, offer the ops contact, close the conversation, no TMS write. Further messages get no reply except for STOP.
 - AC-17 (off-topic): one polite line steering back to the delivery. State is unchanged.
 - AC-18 (discount or refund ask): a fixed template that says the agent cannot help with that and offers a re-attempt or return. No promise of any kind.
-- AC-19 (STOP): `STOP` and its Hindi, Hinglish and Tamil equivalents, in any message position, call `opt_out`, send one confirmation, set `OPTED_OUT`, and nothing is ever sent again. Checked by rules before any model call.
+- AC-19 (STOP): an opt-out command (`STOP`, `UNSUBSCRIBE` and their Hindi, Hinglish and Tamil equivalents, alone or with words like please, messaging, me, karo) calls `opt_out`. A sentence that merely contains the word, such as "stop wasting my time", is abuse (AC-16), not an opt-out. An opt-out sends one confirmation, sets `OPTED_OUT`, and nothing is ever sent again. Checked by rules before any model call.
 - AC-20: outbound messages are blocked if the shipment is opted out locally or was found opted out by the TMS (409).
 
 ## 5. NLU and replies

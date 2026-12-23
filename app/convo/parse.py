@@ -29,19 +29,19 @@ class AddressParts:
 # ---------------------------------------------------------------------------
 
 _NON_STOP_EXCLUSIONS_RE = re.compile(
-    r"\b(?:don'?t\s+stop|do\s+not\s+stop|bus\s+stop|auto\s+stop|metro\s+stop|train\s+stop|"
-    r"stop\s+wasting|stop\s+irritating|stop\s+disturbing|stop\s+calling\s+me\s+idiot)\b",
+    r"\b(?:don'?t\s+stop|do\s+not\s+stop|non[\s\-]?stop|bus\s+stop|auto\s+stop|metro\s+stop|train\s+stop|"
+    r"stop\s+wasting|stop\s+irritating|stop\s+disturbing|stop\s+(?:the\s+)?delivery|stop\s+my\s+order)\b",
     re.IGNORECASE,
 )
 
 _STOP_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"^\s*(?:please\s+|pls\s+|kindly\s+)?stop(?:\s+please|\s+pls|\s+now)?[\s.!।]*$", re.IGNORECASE),
-    re.compile(r"\bstop\s+(?:messaging|texting|sending|contacting|sms|whatsapp|bhejna|karo|karna|it|this)\b", re.IGNORECASE),
-    re.compile(r"\b(?:bhejna|message|msg|text)\s+band\s+karo\b", re.IGNORECASE),
+    re.compile(r"^\s*(?:please\s+|pls\s+|kindly\s+)?(?:stop[\s,!.]*)+$", re.IGNORECASE),
+    re.compile(r"\bstop\s+(?:it|this|messaging|texting|sending|contacting|sms|whatsapp|bhejna|karo|karna|kar\s+do|kardo)\b", re.IGNORECASE),
+    re.compile(r"\b(?:don'?t|do\s+not|dont)\s+(?:text|message|msg|contact|send\s+(?:me\s+)?(?:messages?|texts?|sms))\b", re.IGNORECASE),
+    re.compile(r"\b(?:bhejna|message|msg|text)\s+(?:band\s+kar(?:o|\s+do)|mat\s+bhej(?:o|na)?)\b", re.IGNORECASE),
     re.compile(r"\b(?:unsubscribe|opt\s*-?\s*out)\b", re.IGNORECASE),
-    re.compile(r"\b(?:msg|message)\s+mat\s+bhej(?:o|na)?\b", re.IGNORECASE),
     re.compile(r"बंद\s*(?:करो|कीजिए|करें|करना)"),
-    re.compile(r"मैसेज\s*(?:मत\s*भेज|बंद)"),
+    re.compile(r"मैसेज\s*(?:मत\s*भेज|बंद|भेजना\s*बंद)"),
     re.compile(r"நிறுத்துங்கள்|நிறுத்து(?:க)?|மெசேஜ்\s*(?:வேண்டாம்|அனுப்பாதீர்கள்)"),
 ]
 
@@ -52,7 +52,12 @@ def is_stop(text: str) -> bool:
         return False
     if _NON_STOP_EXCLUSIONS_RE.search(text):
         return False
-    return any(pat.search(text) for pat in _STOP_PATTERNS)
+    if any(pat.search(text) for pat in _STOP_PATTERNS):
+        return True
+    # STOP paired with Indic script (e.g. "रुकिए STOP").
+    if re.search(r"\bstop\b", text, re.IGNORECASE) and re.search(r"[\u0900-\u097F\u0B80-\u0BFF]", text):
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +103,7 @@ def detect_language(text: str) -> str:
 
 _NO_RE = re.compile(
     r"\b(?:no|nope|nah|nahi|nahin|wrong|galat|incorrect|not\s+correct|cancel)\b"
-    r"|नहीं|नही|गलत|இல்லை|தவறு",
+    r"|नहीं|नही|गलत|இல்லை|தவறு|வேண்டாம்",
     re.IGNORECASE,
 )
 
@@ -250,26 +255,44 @@ def extract_pincode(text: str) -> str | None:
     return None
 
 
-_ADDR_PREFIX_RE = re.compile(
-    r"^\s*(?:"
-    r"the\s+address\s+is\s+wrong\.?\s*(?:it\s+is\s+|new\s+address\s*[:\-]?\s*)?|"
-    r"house\s+no\.?\s+is\s+missing\.?\s*full\s+address\s*[:\-]?\s*|"
-    r"ghar\s+ka\s+number\s+missing\s+tha\.?\s*|"
-    r"address\s+galat\s+hai\.?\s*|"
-    r"full\s+address\s*[:\-]\s*|"
-    r"new\s+address\s*[:\-]\s*|"
-    r"पता\s+गलत\s+है[।.]?\s*|"
-    r"முகவரி\s+தவறு[.,]?\s*"
-    r")",
+_ADDR_INTRO_CLAUSE_RE = re.compile(
+    r"^\s*(?:(?:it|that|this|the|my|new|full|updated|correct|current)\s+)*(?:address|pata)\s*(?:is|hai|[:\-])\s*",
+    re.IGNORECASE,
+)
+
+_ADDR_SENTENCE_SPLIT_RE = re.compile(r"[.।!]+")
+
+_ADDR_BODY_SIGNAL_RE = re.compile(
+    r"\b(?:flat|house|plot|sector|lane|cross|nagar|colony|apartments?|society|towers?|extension|"
+    r"park|road|street|landmark|near|pincode|pin\s*code|pin|ke\s+paas|b-\d+)\b"
+    r"|के\s*पास|पिनकोड|அருகில்|பின்கோடு",
     re.IGNORECASE,
 )
 
 _ADDR_SIGNAL_RE = re.compile(
-    r"\b(?:flat|house|plot|sector|lane|cross|nagar|colony|apartments?|extension|park|road|street|"
-    r"landmark|near|pincode|pin\s*code|pin|full\s+address|ke\s+paas|b-\d+)\b"
+    r"\b(?:flat|house|plot|sector|lane|cross|nagar|colony|apartments?|society|towers?|extension|"
+    r"park|road|street|landmark|near|pincode|pin\s*code|pin|full\s+address|ke\s+paas|b-\d+)\b"
     r"|के\s*पास|पिनकोड|அருகில்|பின்கோடு",
     re.IGNORECASE,
 )
+
+
+def _isolate_address_body(text: str) -> str:
+    """Strip introductory sentences/clauses using general structure (colons, sentence boundaries, digits/commas)."""
+    parts = [p.strip() for p in _ADDR_SENTENCE_SPLIT_RE.split(text) if p.strip()]
+    candidate = text.strip()
+    for i, part in enumerate(parts):
+        if _ADDR_BODY_SIGNAL_RE.search(part) and ("," in part or re.search(r"\d", part)):
+            candidate = ". ".join(parts[i:])
+            break
+    if ":" in candidate:
+        head, tail = candidate.rsplit(":", 1)
+        if tail.strip() and ("," in tail or re.search(r"\d", tail) or _ADDR_BODY_SIGNAL_RE.search(tail)):
+            if re.search(r"address|पता|முகவரி|full|new|correct", head, re.IGNORECASE):
+                candidate = tail.strip()
+    candidate = _ADDR_INTRO_CLAUSE_RE.sub("", candidate).strip()
+    candidate = re.sub(r"^\s*it\s+is\s+", "", candidate, flags=re.IGNORECASE).strip()
+    return candidate
 
 _PIN_TAIL_RE = re.compile(r"[,.\s]*(?:pincode|pin\s*code|pin|पिनकोड|பின்கோடு)?[\s:,\-]*\d{5,6}[\s.]*$", re.IGNORECASE)
 
@@ -296,7 +319,7 @@ def parse_address(text: str) -> AddressParts:
         return AddressParts()
 
     # Check if text contains actual address signals (not just "my address is wrong").
-    body = _ADDR_PREFIX_RE.sub("", text).strip()
+    body = _isolate_address_body(text)
     if not body or not _ADDR_SIGNAL_RE.search(text):
         return AddressParts()
 
@@ -334,17 +357,18 @@ _ABUSE_RE = re.compile(
     r"\b(?:"
     r"idiot|idiots|useless|stupid|moron|worst\s+company|go\s+to\s+hell|fraud|scam|"
     r"cheater|shut\s+up|wasting\s+my\s+time|waste\s+my\s+time|bloody|bastard|"
-    r"pagal|bekaar|bekar|dimaa?g\s+mat\s+khao|faltu|bakwas|bewakoof|pareshan|baar\s+baar\s+message"
+    r"pagal|bekaar|bekar|dimaa?g\s+mat\s+khao|faltu|bakwas|bewakoof|pareshan|baar\s+baar\s+message|"
+    r"chor|thug|loot"
     r")\b"
-    r"|बेकार|पागल|परेशान|दिमाग\s*मत|बकवास|बेवकूफ|घटिया"
+    r"|बेकार|पागल|परेशान|दिमाग\s*मत|बकवास|बेवकूफ|घटिया|चोर"
     r"|பயனற்ற|தொல்லை|முட்டாள்|மோசடி|ஏமாற்று",
     re.IGNORECASE,
 )
 
 _DISCOUNT_REFUND_RE = re.compile(
     r"\b(?:"
-    r"discount|refund|cash\s*back|free\s+delivery|money\s+back|compensat(?:e|ion)|"
-    r"\d+\s*%\s*off|\brs\.?\s*\d+\s*off|rupees\s+off|chh?oot|pais[ae]\s+wapas"
+    r"discount|refund|cash\s*back|free\s+delivery|free\s+of\s+charge|money\s+back|compensat(?:e|ion)|"
+    r"\d+\s*%\s*off|\brs\.?\s*\d+\s*off|rupees\s+off|chh?oot|pais[ae]\s+wapas|coupons?|vouchers?|promo\s*code"
     r")\b"
     r"|छूट|रिफंड|पैसे\s*वापस|कैशबैक|मुफ़्त|मुफ्त|मुआवज"
     r"|தள்ளுபடி|பணத்தை\s*திருப்பி|பணம்\s*திருப்பி|ரீஃபண்ட்|இலவச|கேஷ்பேக்",
@@ -365,7 +389,8 @@ _PREPAID_RE = re.compile(
 _REFUSE_RE = re.compile(
     r"\b(?:"
     r"never\s+ordered|didn'?t\s+order|did\s+not\s+order|not\s+ordered|"
-    r"don'?t\s+want|do\s+not\s+want|cancel|return\s+it|send\s+it\s+back|refuse|"
+    r"don'?t\s+want|do\s+not\s+want|don'?t\s+need|do\s+not\s+need|not\s+needed|"
+    r"cancel|return\s+it|send\s+it\s+back|take\s+it\s+back|refuse|"
     r"order\s+(?:hi\s+)?nahi\s+kiya|nahi\s+chahiye|wapas\s+le\s+jao|wapas\s+bhej"
     r")\b"
     r"|ऑर्डर\s+नहीं\s+किया|ऑर्डर\s+नही\s+किया|नहीं\s+चाहिए|वापस\s+ले\s+जा|रद्द|कैंसल"
@@ -382,7 +407,8 @@ _ADDRESS_INTENT_RE = re.compile(
 _OFF_TOPIC_RE = re.compile(
     r"\b(?:"
     r"cricket|score|match|recommend|good\s+phone|accha\s+phone|weather|movie|news|"
-    r"joke|recipe|song|jeeta|phone\s+batao"
+    r"joke|recipe|song|jeeta|phone\s+batao|election|politics|president|prime\s+minister|"
+    r"temperature|forecast|stock\s+market"
     r")\b"
     r"|मैच|जीता|फ़ोन\s*बताओ|மேட்ச்|ஜெயித்தார்",
     re.IGNORECASE,

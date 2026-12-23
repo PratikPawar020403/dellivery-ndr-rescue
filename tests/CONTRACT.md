@@ -79,3 +79,19 @@ Routes: see `docs/spec.md` sections 7 and 9. Console routes used by the tests:
 `POST /api/console/conversations/{id}/takeover` (json `{"operator"}`), `POST .../hand-back`,
 `POST .../reply` (json `{"text"}`), `GET /api/console/metrics`.
 When the TMS cannot be reached after retries, the eval start route returns HTTP 503 with JSON `{"error": ..., "messages": [{"text": ...}]}`. An unknown AWB returns 404 with `{"error": ...}`.
+
+## app.convo.parse (pure functions, tested in tests/test_parse.py)
+```python
+is_stop(text) -> bool                       # an opt-out COMMAND, not any sentence containing "stop"
+detect_language(text) -> "en"|"hinglish"|"hi"|"ta"
+yes_no(text) -> "yes"|"no"|None
+classify_intent(text) -> str|None           # one of the intents in docs/spec.md section 5, or None
+parse_slot_request(text, today: date) -> SlotRequest   # .date: date|None, .slot: "morning"|"afternoon"|"evening"|None
+check_window(d: date, today: date) -> "ok"|"past"|"too_far"|"sunday"   # precedence: past, too_far, sunday
+nearest_valid_day(d: date, today: date) -> date         # inside today..today+3 and not a Sunday
+extract_pincode(text) -> str|None           # first run of 5 or 6 digits
+pincode_format_ok(p: str) -> bool           # exactly 6 digits
+parse_address(text) -> AddressParts         # .line1 .landmark .pincode, each str|None
+```
+`is_stop` must be False for "You people are useless idiots, stop wasting my time" (abuse, sample CONV159).
+`parse_slot_request` reports the requested date as is, even if it is a Sunday or out of range; the engine applies `check_window`.
