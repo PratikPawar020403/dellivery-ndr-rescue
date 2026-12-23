@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      - key: TMS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EVAL_HOOKS
+        value: "1"
+      - key: POLL_ENABLED
+        value: "0"
+      - key: POLL_MAX_NEW
+        value: "3"
+      - key: CONSOLE_TOKEN
+        sync: false
+      - key: DB_PATH
+        value: ndr_rescue.db
