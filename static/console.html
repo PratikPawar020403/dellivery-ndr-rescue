@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dellivery NDR Ops Console</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --ink: #17212b;
+      --muted: #5c6b7a;
+      --border: #dce3ea;
+      --accent: #0b6e5e;
+      --accent-dark: #075347;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --bad: #b91c1c;
+      --bad-bg: #fee2e2;
+      --ok: #047857;
+      --ok-bg: #d1fae5;
+      --info-bg: #e0f2fe;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans",
+                   "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    header {
+      background: #0f2933;
+      color: #ffffff;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header h1 { font-size: 17px; font-weight: 600; }
+    .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .btn-primary:hover { background: var(--accent-dark); }
+    .btn-warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+      border-color: #fcd34d;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      padding: 14px 20px 6px;
+    }
+    .metric {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .metric .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .metric .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+    .toolbar {
+      padding: 10px 20px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .toolbar select, .toolbar input {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      font-size: 13px;
+    }
+    #start-result {
+      font-size: 13px;
+      color: var(--ok);
+    }
+    #start-result a { color: var(--accent); font-weight: 600; }
+    .workspace {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 14px;
+      padding: 6px 20px 20px;
+      min-height: calc(100vh - 200px);
+    }
+    @media (max-width: 900px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .list-body {
+      overflow-y: auto;
+      max-height: 68vh;
+    }
+    .convo-row {
+      padding: 10px 14px;
+      border-bottom: 1px solid #eef2f5;
+      cursor: pointer;
+    }
+    .convo-row:hover { background: #f8fafc; }
+    .convo-row.active { background: #e6f4f1; border-left: 3px solid var(--accent); }
+    .row-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .row-awb { font-weight: 700; font-size: 13px; }
+    .row-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 10px;
+      background: #e2e8f0;
+      color: #334155;
+      text-transform: uppercase;
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.bad { background: var(--bad-bg); color: var(--bad); }
+    .detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      flex: 1;
+      min-height: 400px;
+    }
+    @media (max-width: 1100px) {
+      .detail-grid { grid-template-columns: 1fr; }
+    }
+    .detail-main {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-right: 1px solid var(--border);
+    }
+    .thread {
+      flex: 1;
+      overflow-y: auto;
+      max-height: 48vh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid #eef2f5;
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .bubble {
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      max-width: 85%;
+    }
+    .bubble.customer { align-self: flex-start; background: #ffffff; border: 1px solid var(--border); }
+    .bubble.agent { align-self: flex-end; background: #d9fdd3; }
+    .bubble.operator { align-self: flex-end; background: var(--info-bg); border: 1px solid #bae6fd; }
+    .bubble .role { font-size: 10px; font-weight: 700; color: var(--muted); margin-bottom: 2px; text-transform: uppercase; }
+    .reply-form { display: flex; gap: 8px; }
+    .reply-form input {
+      flex: 1;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .timeline-pane {
+      padding: 12px;
+      overflow-y: auto;
+      max-height: 62vh;
+    }
+    .timeline-pane h3 { font-size: 12px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .evt {
+      border-left: 2px solid var(--border);
+      padding: 4px 0 8px 10px;
+      font-size: 12px;
+    }
+    .evt-type { font-weight: 700; }
+    .evt-detail { color: var(--muted); word-break: break-word; }
+    .empty { padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+    .error-banner {
+      display: none;
+      background: var(--bad-bg);
+      color: var(--bad);
+      padding: 8px 20px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .error-banner.visible { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Dellivery NDR Rescue — Ops Console</h1>
+    <div class="header-actions">
+      <button class="btn" id="btn-token">Set Token</button>
+      <button class="btn" id="btn-refresh">Refresh</button>
+    </div>
+  </header>
+
+  <div class="error-banner" id="err-banner"></div>
+
+  <section class="metrics" id="metrics-bar"></section>
+
+  <section class="toolbar">
+    <select id="f-status">
+      <option value="">All statuses</option>
+      <option value="OPENED">OPENED</option>
+      <option value="COLLECTING">COLLECTING</option>
+      <option value="CONFIRMING">CONFIRMING</option>
+      <option value="DONE">DONE</option>
+      <option value="REMINDED">REMINDED</option>
+      <option value="HANDED_TO_OPS">HANDED_TO_OPS</option>
+      <option value="CLOSED">CLOSED</option>
+      <option value="OPTED_OUT">OPTED_OUT</option>
+    </select>
+    <select id="f-reason">
+      <option value="">All reasons</option>
+      <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
+      <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+      <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
+      <option value="COD_NOT_READY">COD_NOT_READY</option>
+      <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
+    </select>
+    <input id="f-brand" type="text" placeholder="Brand filter...">
+    <select id="f-language">
+      <option value="">All languages</option>
+      <option value="en">en</option>
+      <option value="hinglish">hinglish</option>
+      <option value="hi">hi</option>
+      <option value="ta">ta</option>
+      <option value="bilingual">bilingual</option>
+    </select>
+    <select id="f-mode">
+      <option value="">All modes</option>
+      <option value="agent">agent</option>
+      <option value="human">human</option>
+    </select>
+    <select id="f-attention">
+      <option value="">Attention: any</option>
+      <option value="true">Needs attention</option>
+    </select>
+
+    <form id="start-form" style="margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <input id="start-awb" type="text" placeholder="Start conversation for AWB">
+      <button class="btn btn-primary" type="submit">Start</button>
+      <span id="start-result"></span>
+    </form>
+  </section>
+
+  <section class="workspace">
+    <div class="panel">
+      <div class="panel-header">
+        <span>Conversations</span>
+        <span id="list-count">0</span>
+      </div>
+      <div class="list-body" id="convo-list"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span id="detail-title">Select a conversation</span>
+        <div id="detail-controls" style="display:flex; gap:6px;"></div>
+      </div>
+      <div id="detail-body">
+        <div class="empty">Choose a conversation from the left to view messages and timeline.</div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      const TOKEN_KEY = "dellivery_console_token";
+      const errBanner = document.getElementById("err-banner");
+      const metricsBar = document.getElementById("metrics-bar");
+      const listEl = document.getElementById("convo-list");
+      const listCount = document.getElementById("list-count");
+      const detailTitle = document.getElementById("detail-title");
+      const detailControls = document.getElementById("detail-controls");
+      const detailBody = document.getElementById("detail-body");
+      const startForm = document.getElementById("start-form");
+      const startAwb = document.getElementById("start-awb");
+      const startResult = document.getElementById("start-result");
+
+      let selectedCid = null;
+
+      function getToken(forcePrompt) {
+        let tok = sessionStorage.getItem(TOKEN_KEY) || "";
+        if (!tok || forcePrompt) {
+          const entered = window.prompt("Enter Ops Console Token:", tok);
+          if (entered !== null) {
+            tok = entered.trim();
+            if (tok) {
+              sessionStorage.setItem(TOKEN_KEY, tok);
+            } else {
+              sessionStorage.removeItem(TOKEN_KEY);
+            }
+          }
+        }
+        return tok;
+      }
+
+      function headers(isJson) {
+        const h = {};
+        const tok = sessionStorage.getItem(TOKEN_KEY) || "";
+        if (tok) h["X-Console-Token"] = tok;
+        if (isJson) h["Content-Type"] = "application/json";
+        return h;
+      }
+
+      function showError(msg) {
+        if (!msg) {
+          errBanner.textContent = "";
+          errBanner.classList.remove("visible");
+          return;
+        }
+        errBanner.textContent = msg;
+        errBanner.classList.add("visible");
+      }
+
+      async function apiFetch(url, opts) {
+        const res = await fetch(url, opts);
+        if (res.status === 401) {
+          showError("Unauthorized: please set a valid console token.");
+          return null;
+        }
+        showError("");
+        return res;
+      }
+
+      function renderMetrics(m) {
+        const items = [
+          ["Contacted", m.contacted],
+          ["Replied", m.replied],
+          ["Resolved", m.resolved],
+          ["Rescued %", (Number(m.rescued_pct || 0)).toFixed(1) + "%"],
+          ["Handed to Ops", m.handed_to_ops],
+          ["Opt-outs", m.opt_outs],
+          ["Mismatches", m.mismatches],
+          ["Median Resolve", Math.round(Number(m.median_time_to_resolve_seconds || 0)) + "s"],
+          ["Cost / Rescued", "\u20B9" + (Number(m.cost_per_rescued || 0)).toFixed(2)],
+        ];
+        const frag = document.createDocumentFragment();
+        for (const [label, val] of items) {
+          const card = document.createElement("div");
+          card.className = "metric";
+          const l = document.createElement("div");
+          l.className = "label";
+          l.textContent = label;
+          const v = document.createElement("div");
+          v.className = "value";
+          v.textContent = String(val);
+          card.appendChild(l);
+          card.appendChild(v);
+          frag.appendChild(card);
+        }
+        metricsBar.replaceChildren(frag);
+      }
+
+      function badgeClass(state) {
+        if (state === "DONE") return "badge ok";
+        if (state === "HANDED_TO_OPS") return "badge warn";
+        if (state === "OPTED_OUT" || state === "CLOSED") return "badge bad";
+        return "badge";
+      }
+
+      function renderList(rows) {
+        listCount.textContent = String(rows.length);
+        if (!rows.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = "No matching conversations.";
+          listEl.replaceChildren(empty);
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        for (const r of rows) {
+          const div = document.createElement("div");
+          div.className = "convo-row" + (r.conversation_id === selectedCid ? " active" : "");
+
+          const top = document.createElement("div");
+          top.className = "row-top";
+          const awb = document.createElement("span");
+          awb.className = "row-awb";
+          awb.textContent = r.awb + " \u00B7 " + r.brand;
+          const b = document.createElement("span");
+          b.className = badgeClass(r.state);
+          b.textContent = r.state;
+          top.appendChild(awb);
+          top.appendChild(b);
+
+          const meta = document.createElement("div");
+          meta.className = "row-meta";
+          meta.textContent = r.reason_code + " | " + r.language + " | " + r.mode + (r.needs_attention ? " | ATTENTION" : "");
+
+          div.appendChild(top);
+          div.appendChild(meta);
+          div.addEventListener("click", function () {
+            selectedCid = r.conversation_id;
+            loadDetail(selectedCid);
+            loadList();
+          });
+          frag.appendChild(div);
+        }
+        listEl.replaceChildren(frag);
+      }
+
+      function renderDetail(d) {
+        detailTitle.textContent = d.awb + " (" + d.brand + ") \u2014 " + d.state + " [" + d.mode + "]";
+
+        const ctrls = document.createDocumentFragment();
+        const chatLink = document.createElement("a");
+        chatLink.className = "btn";
+        chatLink.href = "/chat?c=" + encodeURIComponent(d.conversation_id);
+        chatLink.target = "_blank";
+        chatLink.textContent = "Open Chat";
+        ctrls.appendChild(chatLink);
+
+        if (d.mode === "agent") {
+          const takeBtn = document.createElement("button");
+          takeBtn.className = "btn btn-warn";
+          takeBtn.textContent = "Take over";
+          takeBtn.addEventListener("click", async function () {
+            await apiFetch("/api/console/conversations/" + encodeURIComponent(d.conversation_id) + "/takeover", {
+              method: "POST",
+              headers: headers(true),
+              body: JSON.stringify({ operator: "ops-desk" }),
+            });
+            loadDetail(d.conversation_id);
+            loadList();
+          });
+          ctrls.appendChild(takeBtn);
+        } else {
+          const hbBtn = document.createElement("button");
+          hbBtn.className = "btn btn-primary";
+          hbBtn.textContent = "Hand back";
+          hbBtn.addEventListener("click", async function () {
+            await apiFetch("/api/console/conversations/" + encodeURIComponent(d.conversation_id) + "/hand-back", {
+              method: "POST",
+              headers: headers(false),
+            });
+            loadDetail(d.conversation_id);
+            loadList();
+          });
+          ctrls.appendChild(hbBtn);
+        }
+        detailControls.replaceChildren(ctrls);
+
+        const grid = document.createElement("div");
+        grid.className = "detail-grid";
+
+        const main = document.createElement("div");
+        main.className = "detail-main";
+
+        const thread = document.createElement("div");
+        thread.className = "thread";
+        for (const m of d.messages || []) {
+          const b = document.createElement("div");
+          const role = m.role === "customer" || m.role === "operator" ? m.role : "agent";
+          b.className = "bubble " + role;
+          const r = document.createElement("div");
+          r.className = "role";
+          r.textContent = role;
+          const t = document.createElement("div");
+          t.textContent = String(m.text || "");
+          b.appendChild(r);
+          b.appendChild(t);
+          thread.appendChild(b);
+        }
+        main.appendChild(thread);
+
+        const rf = document.createElement("form");
+        rf.className = "reply-form";
+        const ri = document.createElement("input");
+        ri.type = "text";
+        ri.placeholder = "Send operator reply...";
+        const rb = document.createElement("button");
+        rb.className = "btn btn-primary";
+        rb.type = "submit";
+        rb.textContent = "Reply";
+        rf.appendChild(ri);
+        rf.appendChild(rb);
+        rf.addEventListener("submit", async function (ev) {
+          ev.preventDefault();
+          const txt = ri.value.trim();
+          if (!txt) return;
+          const res = await apiFetch("/api/console/conversations/" + encodeURIComponent(d.conversation_id) + "/reply", {
+            method: "POST",
+            headers: headers(true),
+            body: JSON.stringify({ text: txt }),
+          });
+          if (res && res.ok) {
+            ri.value = "";
+            loadDetail(d.conversation_id);
+          }
+        });
+        main.appendChild(rf);
+
+        const tl = document.createElement("div");
+        tl.className = "timeline-pane";
+        const tlh = document.createElement("h3");
+        tlh.textContent = "Event Timeline";
+        tl.appendChild(tlh);
+        for (const e of d.events || []) {
+          const evDiv = document.createElement("div");
+          evDiv.className = "evt";
+          const et = document.createElement("div");
+          et.className = "evt-type";
+          et.textContent = String(e.type || "");
+          const ed = document.createElement("div");
+          ed.className = "evt-detail";
+          const ts = e.at ? new Date(Number(e.at) * 1000).toLocaleTimeString() : "";
+          ed.textContent = (ts ? ts + " \u00B7 " : "") + String(e.detail || "");
+          evDiv.appendChild(et);
+          evDiv.appendChild(ed);
+          tl.appendChild(evDiv);
+        }
+
+        grid.appendChild(main);
+        grid.appendChild(tl);
+        detailBody.replaceChildren(grid);
+        thread.scrollTop = thread.scrollHeight;
+      }
+
+      async function loadMetrics() {
+        const res = await apiFetch("/api/console/metrics", { headers: headers(false), cache: "no-store" });
+        if (res && res.ok) renderMetrics(await res.json());
+      }
+
+      async function loadList() {
+        const qs = new URLSearchParams();
+        const mappings = [
+          ["status", "f-status"],
+          ["reason_code", "f-reason"],
+          ["brand", "f-brand"],
+          ["language", "f-language"],
+          ["mode", "f-mode"],
+          ["needs_attention", "f-attention"],
+        ];
+        for (const [param, id] of mappings) {
+          const val = document.getElementById(id).value.trim();
+          if (val) qs.set(param, val);
+        }
+        const url = "/api/console/conversations" + (qs.toString() ? "?" + qs.toString() : "");
+        const res = await apiFetch(url, { headers: headers(false), cache: "no-store" });
+        if (res && res.ok) renderList(await res.json());
+      }
+
+      async function loadDetail(cid) {
+        if (!cid) return;
+        const res = await apiFetch("/api/console/conversations/" + encodeURIComponent(cid), {
+          headers: headers(false),
+          cache: "no-store",
+        });
+        if (res && res.ok) renderDetail(await res.json());
+      }
+
+      function refreshAll() {
+        loadMetrics();
+        loadList();
+        if (selectedCid) loadDetail(selectedCid);
+      }
+
+      document.getElementById("btn-token").addEventListener("click", function () {
+        getToken(true);
+        refreshAll();
+      });
+      document.getElementById("btn-refresh").addEventListener("click", refreshAll);
+
+      for (const id of ["f-status", "f-reason", "f-brand", "f-language", "f-mode", "f-attention"]) {
+        document.getElementById(id).addEventListener("change", loadList);
+      }
+
+      startForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const awb = startAwb.value.trim();
+        if (!awb) return;
+        startResult.textContent = "Starting...";
+        const res = await apiFetch("/api/console/conversations", {
+          method: "POST",
+          headers: headers(true),
+          body: JSON.stringify({ awb }),
+        });
+        if (!res) {
+          startResult.textContent = "Auth required.";
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok) {
+          startResult.textContent = data.error || "Failed";
+          return;
+        }
+        startAwb.value = "";
+        const msg = document.createTextNode("Started: ");
+        const link = document.createElement("a");
+        link.href = data.chat_url;
+        link.target = "_blank";
+        link.textContent = data.chat_url;
+        startResult.replaceChildren(msg, link);
+        selectedCid = data.conversation_id;
+        refreshAll();
+      });
+
+      // Ask once if missing; keep in sessionStorage only.
+      if (!sessionStorage.getItem(TOKEN_KEY)) {
+        getToken(false);
+      }
+      refreshAll();
+      window.setInterval(refreshAll, 4000);
+    })();
+  </script>
+</body>
+</html>

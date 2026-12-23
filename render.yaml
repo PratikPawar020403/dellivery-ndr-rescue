@@ -25,3 +25,7 @@ services:
         sync: false
       - key: DB_PATH
         value: ndr_rescue.db
+      - key: PRICE_PER_1K_INPUT
+        value: "0.0278"
+      - key: PRICE_PER_1K_OUTPUT
+        value: "0.2319"

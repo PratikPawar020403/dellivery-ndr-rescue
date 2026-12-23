@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dellivery Support Chat</title>
+  <style>
+    :root {
+      --bg: #efeae2;
+      --header: #075e54;
+      --header-text: #ffffff;
+      --agent-bg: #ffffff;
+      --operator-bg: #e3f2fd;
+      --customer-bg: #d9fdd3;
+      --ink: #111b21;
+      --muted: #667781;
+      --accent: #008069;
+      --border: #d1d7db;
+      --closed-bg: #fff4e5;
+      --closed-ink: #8a4b08;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans",
+                   "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
+      background: #dadbd3;
+      color: var(--ink);
+    }
+    .shell {
+      max-width: 520px;
+      height: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
+    }
+    header {
+      background: var(--header);
+      color: var(--header-text);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #25d366;
+      color: #073b34;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    .header-title { font-size: 16px; font-weight: 600; line-height: 1.2; }
+    .header-sub { font-size: 12px; opacity: 0.85; }
+    #status-banner {
+      display: none;
+      background: var(--closed-bg);
+      color: var(--closed-ink);
+      text-align: center;
+      padding: 8px 12px;
+      font-size: 13px;
+      border-bottom: 1px solid #f0d7b8;
+      flex-shrink: 0;
+    }
+    #status-banner.visible { display: block; }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .msg {
+      max-width: 84%;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 15px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+    }
+    .msg.agent {
+      align-self: flex-start;
+      background: var(--agent-bg);
+      border-top-left-radius: 2px;
+    }
+    .msg.operator {
+      align-self: flex-start;
+      background: var(--operator-bg);
+      border-top-left-radius: 2px;
+      border-left: 3px solid #1976d2;
+    }
+    .msg.customer {
+      align-self: flex-end;
+      background: var(--customer-bg);
+      border-top-right-radius: 2px;
+    }
+    .role-tag {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .empty-state {
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      margin: auto 16px;
+    }
+    form#composer {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #f0f2f5;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 22px;
+      border: 1px solid var(--border);
+      font-size: 15px;
+      outline: none;
+      background: #ffffff;
+    }
+    #input:focus { border-color: var(--accent); }
+    #send {
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 22px;
+      padding: 0 18px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #send:disabled, #input:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="avatar">D</div>
+      <div>
+        <div class="header-title">Dellivery Delivery Support</div>
+        <div class="header-sub" id="subtitle">COD order assistant</div>
+      </div>
+    </header>
+    <div id="status-banner"></div>
+    <main id="messages"></main>
+    <form id="composer">
+      <input id="input" type="text" maxlength="1000" placeholder="Type a message..." autocomplete="off">
+      <button id="send" type="submit">Send</button>
+    </form>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const cid = params.get("c");
+      const messagesEl = document.getElementById("messages");
+      const bannerEl = document.getElementById("status-banner");
+      const formEl = document.getElementById("composer");
+      const inputEl = document.getElementById("input");
+      const sendEl = document.getElementById("send");
+      const subtitleEl = document.getElementById("subtitle");
+
+      let lastSignature = "";
+      let isClosed = false;
+      let isSending = false;
+
+      function setBanner(text) {
+        if (!text) {
+          bannerEl.textContent = "";
+          bannerEl.classList.remove("visible");
+          return;
+        }
+        bannerEl.textContent = text;
+        bannerEl.classList.add("visible");
+      }
+
+      function renderEmpty(text) {
+        const div = document.createElement("div");
+        div.className = "empty-state";
+        div.textContent = text;
+        messagesEl.replaceChildren(div);
+      }
+
+      function renderMessages(data) {
+        const msgs = Array.isArray(data.messages) ? data.messages : [];
+        isClosed = Boolean(data.closed);
+
+        const sig = JSON.stringify({ msgs, isClosed });
+        if (sig === lastSignature) return;
+        lastSignature = sig;
+
+        if (msgs.length === 0) {
+          renderEmpty("No messages yet.");
+        } else {
+          const frag = document.createDocumentFragment();
+          for (const m of msgs) {
+            const bubble = document.createElement("div");
+            const role = m.role === "customer" || m.role === "operator" ? m.role : "agent";
+            bubble.className = "msg " + role;
+
+            if (role === "operator") {
+              const tag = document.createElement("span");
+              tag.className = "role-tag";
+              tag.textContent = "Support Team";
+              bubble.appendChild(tag);
+            } else if (role === "agent") {
+              const tag = document.createElement("span");
+              tag.className = "role-tag";
+              tag.textContent = "Dellivery Assistant";
+              bubble.appendChild(tag);
+            }
+
+            const body = document.createElement("div");
+            body.textContent = String(m.text || "");
+            bubble.appendChild(body);
+            frag.appendChild(bubble);
+          }
+          messagesEl.replaceChildren(frag);
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+
+        if (isClosed) {
+          setBanner("This conversation is closed.");
+          subtitleEl.textContent = "Closed";
+          inputEl.disabled = true;
+          sendEl.disabled = true;
+        } else {
+          setBanner("");
+          subtitleEl.textContent = "Online";
+          inputEl.disabled = isSending;
+          sendEl.disabled = isSending;
+        }
+      }
+
+      async function fetchChat() {
+        if (!cid) return;
+        try {
+          const res = await fetch("/api/chat/" + encodeURIComponent(cid), { cache: "no-store" });
+          if (res.status === 404) {
+            setBanner("Conversation not found. Please check your link.");
+            inputEl.disabled = true;
+            sendEl.disabled = true;
+            return;
+          }
+          if (!res.ok) return;
+          const data = await res.json();
+          renderMessages(data);
+        } catch (_err) {
+          // Retry on next poll.
+        }
+      }
+
+      formEl.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        if (!cid || isClosed || isSending) return;
+        const text = inputEl.value.trim();
+        if (!text) return;
+
+        isSending = true;
+        inputEl.disabled = true;
+        sendEl.disabled = true;
+        try {
+          const res = await fetch("/api/chat/" + encodeURIComponent(cid), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+          });
+          if (res.ok) {
+            inputEl.value = "";
+            const data = await res.json();
+            renderMessages(data);
+          } else {
+            setBanner("Could not send message right now. Please try again.");
+          }
+        } catch (_err) {
+          setBanner("Connection issue. Please try again.");
+        } finally {
+          isSending = false;
+          if (!isClosed) {
+            inputEl.disabled = false;
+            sendEl.disabled = false;
+            inputEl.focus();
+          }
+        }
+      });
+
+      if (!cid) {
+        setBanner("Missing conversation id (?c=...).");
+        renderEmpty("Open this page with a valid chat link.");
+        inputEl.disabled = true;
+        sendEl.disabled = true;
+        return;
+      }
+
+      renderEmpty("Loading conversation...");
+      fetchChat();
+      window.setInterval(fetchChat, 3000);
+    })();
+  </script>
+</body>
+</html>

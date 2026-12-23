@@ -23,6 +23,16 @@ Set `EVAL_HOOKS=1` in `.env` or the shell to enable the evaluation endpoints:
    - `CONSOLE_TOKEN` — bearer / `X-Console-Token` secret protecting `/api/console/*`
 4. Verify `GET /health` returns `{"status":"ok"}`.
 
+> **Note:** On Render's free plan, the local SQLite database file (`ndr_rescue.db`) lives on ephemeral disk and **resets on restart or redeploy**.
+
+## Model pricing (INR)
+
+`render.yaml` configures `PRICE_PER_1K_INPUT=0.0278` and `PRICE_PER_1K_OUTPUT=0.2319` for `gemini-3.5-flash-lite`:
+- Source: Google AI Studio / Gemini API standard paid-tier pricing (`ai.google.dev`), checked **2026-12-24**:
+  - Input: `$0.30` per 1M tokens (`$0.0003` per 1K tokens)
+  - Output (including thinking tokens): `$2.50` per 1M tokens (`$0.0025` per 1K tokens)
+- Conversion: USD/INR ≈ **92.75** (late December 2026) → `0.0278` INR / 1K input tokens, `0.2319` INR / 1K output tokens.
+
 ## Environment variables
 
 | Variable | Default | Description |

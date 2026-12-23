@@ -3,20 +3,31 @@
 from __future__ import annotations
 
 import secrets
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
 from app.convo.engine import Engine, NdrNotFoundError
 from app.store.db import Conversation
 from app.tms.client import TmsError, TmsTransientError
 
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
 
 class StartEvalRequest(BaseModel):
     awb: str
     tms_api_key: str
+
+
+class StartConsoleConversationRequest(BaseModel):
+    awb: str
+
+
+class ChatMessageRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000)
 
 
 class MessageRequest(BaseModel):
@@ -81,6 +92,42 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/chat")
+    def chat_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "chat.html", media_type="text/html")
+
+    @app.get("/console")
+    def console_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "console.html", media_type="text/html")
+
+    # ---- Public customer chat API (unguessable cid is the access key) -------
+    def _serialize_chat(c: Conversation) -> dict[str, Any]:
+        return {
+            "messages": [{"role": m["role"], "text": m["text"]} for m in c.messages],
+            "closed": c.state in ("CLOSED", "OPTED_OUT", "HANDED_TO_OPS"),
+        }
+
+    @app.get("/api/chat/{cid}")
+    def chat_get(cid: str) -> Any:
+        conv = engine.get_conversation(cid)
+        if conv is None:
+            return JSONResponse(status_code=404, content={"error": "Conversation not found"})
+        return _serialize_chat(conv)
+
+    @app.post("/api/chat/{cid}")
+    def chat_post(cid: str, body: ChatMessageRequest) -> Any:
+        if engine.get_conversation(cid) is None:
+            return JSONResponse(status_code=404, content={"error": "Conversation not found"})
+        try:
+            engine.handle_message(cid, body.text)
+        except KeyError:
+            return JSONResponse(status_code=404, content={"error": "Conversation not found"})
+        except (TmsTransientError, TmsError):
+            return JSONResponse(status_code=503, content={"error": "Service temporarily unavailable"})
+        conv = engine.get_conversation(cid)
+        assert conv is not None
+        return _serialize_chat(conv)
+
     @app.post("/api/webhooks/tms")
     def tms_webhook() -> dict[str, bool]:
         # Polling is the source of truth; webhook only acknowledges cleanly.
@@ -133,6 +180,16 @@ def create_app(
             return {"messages": [{"text": m} for m in replies]}
 
     # ---- Console API (M5) ---------------------------------------------------
+    @app.post("/api/console/conversations", dependencies=[Depends(require_console_auth)])
+    def console_start(body: StartConsoleConversationRequest) -> Any:
+        try:
+            cid, _ = engine.start(body.awb)
+        except NdrNotFoundError:
+            return JSONResponse(status_code=404, content={"error": "NDR not found"})
+        except (TmsTransientError, TmsError):
+            return JSONResponse(status_code=503, content={"error": "TMS unavailable"})
+        return {"conversation_id": cid, "chat_url": f"/chat?c={cid}"}
+
     @app.get("/api/console/conversations", dependencies=[Depends(require_console_auth)])
     def console_list(
         status: str | None = Query(default=None),
