@@ -79,6 +79,8 @@ class Nlu:
         known_name: str | None = None,
         today: date | None = None,
         current_lang: str | None = None,
+        reason_code: str | None = None,
+        collecting_address: bool = False,
     ) -> NluResult:
         # 1. STOP is checked FIRST by rules, before any model call (AC-19).
         if parse.is_stop(text):
@@ -115,8 +117,17 @@ class Nlu:
             slots["pincode"] = pin
 
         # 3. Decide whether to consult the model (at most once per turn).
-        should_call_llm = self._llm is not None and (
-            (not self._rules_first) or (rule_intent == "unclear")
+        # M6: NEVER send any message that may contain an address to the third-party model.
+        may_be_address = (
+            reason_code == "ADDRESS_ISSUE"
+            or collecting_address
+            or rule_intent == "provide_address"
+            or parse.looks_like_address(text)
+        )
+        should_call_llm = (
+            self._llm is not None
+            and not may_be_address
+            and ((not self._rules_first) or (rule_intent == "unclear"))
         )
 
         in_tok = 0

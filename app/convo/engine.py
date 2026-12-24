@@ -263,6 +263,8 @@ class Engine:
             known_name=conv.customer_name or None,
             today=today,
             current_lang=conv.language,
+            reason_code=conv.reason_code,
+            collecting_address=bool((conv.draft or {}).get("line1") or (conv.draft or {}).get("landmark")),
         )
 
         # Update token usage (AC-33).

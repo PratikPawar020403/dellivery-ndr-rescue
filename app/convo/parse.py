@@ -532,6 +532,33 @@ _OFF_TOPIC_RE = re.compile(
 )
 
 
+_MAYBE_ADDRESS_RE = re.compile(
+    r"\b(?:"
+    r"address|pata|flat|house|plot|door|apt|apartment|villa|residency|heights|towers?|"
+    r"society|lane|road|rd|street|st|avenue|cross|sector|block|nagar|colony|enclave|"
+    r"extension|layout|phase|floor|ward|gali|marg|chowk|bazaar|mandir|temple|masjid|"
+    r"church|school|hospital|bank|station|mall|depot|near|opposite|opp|behind|beside|"
+    r"next\s+to|landmark|pincode|pin\s*code|pin|ghar|makan|ke\s+paas|ke\s+peeche|ke\s+samne"
+    r")\b"
+    r"|पता|मकान|फ्लैट|गली|नगर|कॉलोनी|सड़क|रोड|के\s*पास|के\s*पीछे|के\s*सामने|पिनकोड|मंदिर"
+    r"|முகவரி|வீடு|பிளாட்|தெரு|நகர்|சாலை|அருகில்|பின்கோடு",
+    re.IGNORECASE,
+)
+
+
+def looks_like_address(text: str) -> bool:
+    """Broad check: True if a message may contain any address fragment in EN/Hinglish/HI/TA.
+    Used to guarantee addresses never reach a third-party LLM."""
+    if not text or not text.strip():
+        return False
+    if _MAYBE_ADDRESS_RE.search(text):
+        return True
+    if extract_pincode(text) is not None:
+        return True
+    parts = parse_address(text)
+    return bool(parts.line1 or parts.landmark or parts.pincode)
+
+
 def classify_intent(text: str) -> str:
     """Classify customer message intent using deterministic rules."""
     if not text or not text.strip():
