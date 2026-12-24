@@ -76,7 +76,9 @@ Set `EVAL_HOOKS=1` in `.env` or the shell to enable the evaluation endpoints:
 | `EVAL_HOOKS` | `0` | Set to `1` to enable `/api/eval/*` |
 | `POLL_ENABLED` | `0` (`"1"` in `render.yaml`) | Set to `1` to enable background paged NDR polling |
 | `POLL_MAX_NEW` | `3` (`"2"` in `render.yaml`) | Max new conversations started per poll cycle (max 2 list pages per cycle; resumes from saved page cursor and wraps after last page — new NDRs behind a large backlog can take several cycles to be reached) |
-| `CONSOLE_TOKEN` | *(unset)* | Protects `/api/console/*` when set |
+| `CONSOLE_TOKEN` | *(unset)* | Protects `/api/console/*` when set (never shown on `/`) |
+| `DEMO_MODE` | `0` | Set to `1` (with `DEMO_CONSOLE_TOKEN` and `TMS_API_KEY`) to enable the "Try the demo" button on `/` (`POST /api/demo/start`, limited to 5 per 10 minutes) |
+| `DEMO_CONSOLE_TOKEN` | *(unset)* | Public reviewer token accepted by `/api/console/*` and displayed on `/` only when `DEMO_MODE=1` |
 | `DB_PATH` | `ndr_rescue.db` | SQLite database file path |
 | `REMINDER_AFTER_MINUTES` | `30` | Minutes before sending one reminder |
 | `HANDOFF_AFTER_MINUTES` | `120` | Minutes before handing off to ops |

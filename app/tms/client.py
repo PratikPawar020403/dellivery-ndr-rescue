@@ -339,3 +339,19 @@ class TmsClient:
             idempotency_key=idempotency_key,
             max_attempts=_max_attempts,
         )
+
+    def create_sandbox_ndr(
+        self,
+        reason_code: str = "CUSTOMER_NOT_REACHABLE",
+        language: str = "en",
+        customer_name: str = "Demo Customer",
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            "/v1/sandbox/ndr",
+            json_body={
+                "reason_code": reason_code,
+                "language": language,
+                "customer_name": customer_name,
+            },
+        )

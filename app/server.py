@@ -61,6 +61,8 @@ def build_app():
     poll_interval = float(_cfg("POLL_INTERVAL_SECONDS", dotenv, "60"))
     tick_interval = float(_cfg("TICK_INTERVAL_SECONDS", dotenv, "60"))
     console_token = _cfg("CONSOLE_TOKEN", dotenv) or None
+    demo_mode = _cfg("DEMO_MODE", dotenv, "0") == "1"
+    demo_token = _cfg("DEMO_CONSOLE_TOKEN", dotenv) or None
     price_in = float(_cfg("PRICE_PER_1K_INPUT", dotenv, "0.0"))
     price_out = float(_cfg("PRICE_PER_1K_OUTPUT", dotenv, "0.0"))
 
@@ -109,7 +111,25 @@ def build_app():
     thread = threading.Thread(target=_background_loop, name="ndr-background", daemon=True)
     thread.start()
 
-    return create_app(engine, eval_hooks=eval_hooks, console_token=console_token)
+    demo_factory = None
+    active_demo_token = None
+    if demo_mode and demo_token and default_tms_key:
+        active_demo_token = demo_token
+
+        def _demo_factory() -> str:
+            client = engine._get_or_create_client(default_tms_key)
+            ndr = client.create_sandbox_ndr(reason_code="CUSTOMER_NOT_REACHABLE", language="en")
+            return str(ndr["awb"])
+
+        demo_factory = _demo_factory
+
+    return create_app(
+        engine,
+        eval_hooks=eval_hooks,
+        console_token=console_token,
+        demo_factory=demo_factory,
+        demo_token=active_demo_token,
+    )
 
 
 app = build_app()
