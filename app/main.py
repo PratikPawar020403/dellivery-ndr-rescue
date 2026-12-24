@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app.convo.engine import Engine, NdrNotFoundError
+from app.convo.engine import Engine, NdrNotFoundError, OperatorReplyBlockedError
 from app.store.db import Conversation
 from app.tms.client import TmsError, TmsTransientError
 
@@ -234,7 +234,10 @@ def create_app(
     def console_reply(cid: str, body: ReplyRequest) -> Any:
         if engine.get_conversation(cid) is None:
             return JSONResponse(status_code=404, content={"error": "Conversation not found"})
-        sent = engine.operator_reply(cid, body.text)
+        try:
+            sent = engine.operator_reply(cid, body.text)
+        except OperatorReplyBlockedError as exc:
+            return JSONResponse(status_code=409, content={"error": str(exc)})
         return {"text": sent}
 
     @app.get("/api/console/metrics", dependencies=[Depends(require_console_auth)])

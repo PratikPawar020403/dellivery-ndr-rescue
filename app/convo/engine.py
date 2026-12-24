@@ -33,6 +33,10 @@ class NdrNotFoundError(Exception):
     """Raised when the TMS returns no NDR for the requested AWB."""
 
 
+class OperatorReplyBlockedError(Exception):
+    """Raised when an operator reply is not allowed (not human mode or opted out)."""
+
+
 class Engine:
     """Synchronous conversation orchestrator backed by SQLite and WriteService."""
 
@@ -657,6 +661,13 @@ class Engine:
         return conv
 
     def operator_reply(self, cid: str, text: str) -> str:
+        conv = self._db.get_conversation(cid)
+        if conv is None:
+            raise KeyError(f"Unknown conversation: {cid}")
+        if conv.opted_out or conv.state == "OPTED_OUT":
+            raise OperatorReplyBlockedError("Customer has opted out; operator replies are blocked.")
+        if conv.mode != "human":
+            raise OperatorReplyBlockedError("Take over the conversation before sending an operator reply.")
         ts = self._now()
         self._db.add_message(cid, "operator", text, ts)
         self._db.add_event(cid, ts, "OPERATOR_REPLY", "sent by operator")

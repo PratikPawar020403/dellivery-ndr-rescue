@@ -502,19 +502,26 @@
         }
         main.appendChild(thread);
 
+        const isOptedOut = d.state === "OPTED_OUT";
+        const isHuman = d.mode === "human";
+        const canReply = isHuman && !isOptedOut;
+
         const rf = document.createElement("form");
         rf.className = "reply-form";
         const ri = document.createElement("input");
         ri.type = "text";
-        ri.placeholder = "Send operator reply...";
+        ri.placeholder = canReply ? "Send operator reply..." : "Reply disabled";
+        ri.disabled = !canReply;
         const rb = document.createElement("button");
         rb.className = "btn btn-primary";
         rb.type = "submit";
         rb.textContent = "Reply";
+        rb.disabled = !canReply;
         rf.appendChild(ri);
         rf.appendChild(rb);
         rf.addEventListener("submit", async function (ev) {
           ev.preventDefault();
+          if (!canReply) return;
           const txt = ri.value.trim();
           if (!txt) return;
           const res = await apiFetch("/api/console/conversations/" + encodeURIComponent(d.conversation_id) + "/reply", {
@@ -525,9 +532,20 @@
           if (res && res.ok) {
             ri.value = "";
             loadDetail(d.conversation_id);
+          } else if (res && res.status === 409) {
+            const err = await res.json().catch(function () { return {}; });
+            showError(err.error || "Operator reply is not allowed.");
           }
         });
         main.appendChild(rf);
+        if (!canReply) {
+          const hint = document.createElement("div");
+          hint.className = "row-meta";
+          hint.textContent = isOptedOut
+            ? "Customer opted out — operator replies are blocked."
+            : "Click Take over before sending an operator reply.";
+          main.appendChild(hint);
+        }
 
         const tl = document.createElement("div");
         tl.className = "timeline-pane";
