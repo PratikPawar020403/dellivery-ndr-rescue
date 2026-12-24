@@ -2,6 +2,38 @@
 
 AI agent that rescues failed COD deliveries over a WhatsApp-style chat (English, Hinglish, Hindi Devanagari, Tamil script) and writes verified, idempotent outcomes back to the mock TMS.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  TMS[Mock TMS] -- paged polling --> P[Poller]
+  C[Customer web chat] <--> API[FastAPI]
+  EH[Eval hooks] --> API
+  OPS[Ops console] <--> API
+  P --> E[Conversation engine]
+  API --> E
+  E --> R[Rules and parsers]
+  R -. unclear and no address .-> M[Masker] -.-> LLM[Gemini: classify only]
+  E --> T[Templates and promise guard]
+  E --> W[Write service]
+  W -- idempotency key, then read back --> TMS
+  E --> DB[(SQLite: conversations, events, write intents)]
+  W --> DB
+```
+
+## Key decisions
+
+| Decision | Why | Cost of it |
+|---|---|---|
+| Rules first; the model only classifies | Replies and writes are decided by code, so the model cannot promise or book anything | New phrasings can be missed |
+| Fixed reply templates | No invented promises; Hindi and Tamil script are predictable | Replies sound less natural |
+| Confirm before every write (STOP excepted) | A misread date or address is caught by the customer | One extra turn |
+| Idempotency key from AWB, action and payload, then read back | The TMS can apply a write and lose the response | Extra reads against the request limit |
+| Polling, not webhooks | Webhook delivery was not verified | Slower to notice new NDRs behind a large backlog |
+| No model call when a message may hold an address | Addresses must not reach a third party | Those messages rely on rules alone |
+
+More: [safety](docs/safety.md), [evaluation and cost](docs/eval-report.md), [discovery](docs/discovery.md).
+
 ## Run locally
 
 ```bash
@@ -56,3 +88,11 @@ Set `EVAL_HOOKS=1` in `.env` or the shell to enable the evaluation endpoints:
 ```bash
 python -m pytest
 ```
+
+## How AI was used
+
+- **Google Antigravity** wrote the application code.
+- **Claude** helped plan, probed the API's behaviour with us, drafted the discovery note, spec and documents, wrote most of the tests and reviewed each commit.
+- **I** ran the sandbox and live checks, deployed, and moved work between the two.
+
+Each step was accepted only after the tests passed on a separate checkout.

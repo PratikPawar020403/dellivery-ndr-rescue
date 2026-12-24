@@ -1,0 +1,3 @@
+An agent that reaches customers after a failed COD delivery, on a web chat in English, Hinglish, Hindi or Tamil, and books the fix in the TMS.
+Writes are idempotent and read back, replies are fixed templates so nothing can be promised, and STOP ends all messages.
+Ops get a live console with timeline, human takeover and metrics; accuracy, cost and known limits are documented in the repo.
