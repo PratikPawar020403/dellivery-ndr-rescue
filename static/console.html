@@ -62,6 +62,15 @@
       color: var(--warn);
       border-color: #fcd34d;
     }
+    .btn:disabled,
+    .btn-primary:disabled,
+    .reply-form input:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      background: #e2e8f0;
+      color: #64748b;
+      border-color: #cbd5e1;
+    }
     .metrics {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));

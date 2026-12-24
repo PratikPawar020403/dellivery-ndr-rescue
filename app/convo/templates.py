@@ -58,9 +58,44 @@ _OPENERS = {
 }
 
 
-def opener(reason_code: str, lang: str | None, brand: str = "Dellivery") -> str:
+_FORMAL_OPENERS = {
+    "CUSTOMER_NOT_REACHABLE": {
+        "en": "Dear customer, delivery of your COD order from {brand} could not be completed as you were unreachable. Kindly specify your preferred date and slot (morning, afternoon, or evening).",
+        "hinglish": "Priya grahak, {brand} ka aapka COD order sampark na ho pane ke karan deliver nahi ho saka. Kripya apna suvidhajanak din aur samay (subah, dopahar ya shaam) batayein.",
+        "hi": "प्रिय ग्राहक, संपर्क न हो पाने के कारण आपके {brand} COD ऑर्डर की डिलीवरी पूरी नहीं हो सकी। कृपया अपना सुविधाजनक दिन और समय (सुबह, दोपहर या शाम) सूचित करें।",
+        "ta": "அன்புள்ள வாடிக்கையாளரே, தொடர்பு கொள்ள முடியாததால் உங்கள் {brand} COD ஆர்டர் டெலிவரி செய்யப்படவில்லை. தயவுசெய்து விருப்பமான நாள் மற்றும் நேரத்தை (காலை, மதியம் அல்லது மாலை) தெரிவிக்கவும்.",
+    },
+    "FUTURE_DELIVERY_REQUESTED": {
+        "en": "Dear customer, your {brand} COD order has been placed on hold per your request. Kindly provide the date and slot (morning, afternoon, or evening) for re-delivery.",
+        "hinglish": "Priya grahak, aapke anurodh par {brand} ka COD order rok diya gaya hai. Kripya punah delivery ke liye din aur samay (subah, dopahar ya shaam) pradan karein.",
+        "hi": "प्रिय ग्राहक, आपके अनुरोध पर {brand} का COD ऑर्डर स्थगित रखा गया है। कृपया पुनः डिलीवरी हेतु दिन और समय (सुबह, दोपहर या शाम) प्रदान करें।",
+        "ta": "அன்புள்ள வாடிக்கையாளரே, உங்கள் வேண்டுகோளின்படி {brand} COD ஆர்டர் நிறுத்தி வைக்கப்பட்டுள்ளது. மறு டெலிவரிக்கு நாள் மற்றும் நேரத்தை (காலை, மதியம் அல்லது மாலை) வழங்கவும்.",
+    },
+    "ADDRESS_ISSUE": {
+        "en": "Dear customer, delivery of your {brand} order could not be completed due to an incomplete or incorrect address. Kindly share the house/flat number, area, landmark, and 6-digit pincode.",
+        "hinglish": "Priya grahak, galat ya adhure pate ke karan {brand} ka order deliver nahi ho saka. Kripya makan/flat number, area, landmark aur 6-digit pincode pradan karein.",
+        "hi": "प्रिय ग्राहक, अपूर्ण या गलत पते के कारण आपके {brand} ऑर्डर की डिलीवरी नहीं हो सकी। कृपया मकान/फ्लैट संख्या, क्षेत्र, पहचान चिह्न और 6 अंकों का पिनकोड साझा करें।",
+        "ta": "அன்புள்ள வாடிக்கையாளரே, முழுமையற்ற அல்லது தவறான முகவரியால் உங்கள் {brand} ஆர்டர் டெலிவரி செய்யப்படவில்லை. தயவுசெய்து வீடு/பிளாட் எண், பகுதி, அடையாளம் மற்றும் 6 இலக்க பின்கோடை வழங்கவும்.",
+    },
+    "COD_NOT_READY": {
+        "en": "Dear customer, payment was not ready upon delivery of your {brand} COD order. Kindly confirm whether you prefer to switch to online prepaid payment or schedule another delivery slot.",
+        "hinglish": "Priya grahak, {brand} COD order ke samay bhugtan uplabdh nahi tha. Kripya batayein ki kya aap online prepaid bhugtan karna chahenge ya punah delivery ka samay chunein.",
+        "hi": "प्रिय ग्राहक, आपके {brand} COD ऑर्डर की डिलीवरी के समय नकद भुगतान उपलब्ध नहीं था। कृपया पुष्टि करें कि आप ऑनलाइन प्रीपेड भुगतान करना चाहते हैं या अन्य डिलीवरी समय चुनना चाहते हैं।",
+        "ta": "அன்புள்ள வாடிக்கையாளரே, உங்கள் {brand} COD ஆர்டருக்கு டெலிவரி நேரத்தில் பணம் தயாராக இல்லை. ஆன்லைன் முன்பண முறைக்கு மாற்ற விரும்புகிறீர்களா அல்லது வேறு நேரத்தைப் பதிவு செய்ய விரும்புகிறீர்களா என்பதைத் தெரிவிக்கவும்.",
+    },
+    "CUSTOMER_REFUSED": {
+        "en": "Dear customer, our delivery partner recorded that your {brand} COD order was refused. Kindly confirm whether you wish to accept this order or proceed with cancellation and return.",
+        "hinglish": "Priya grahak, hamare delivery partner ke anusaar {brand} COD order asweekar kar diya gaya tha. Kripya pushti karein ki kya aap order lena chahte hain ya radd karke wapas bhejna hai.",
+        "hi": "प्रिय ग्राहक, हमारे डिलीवरी पार्टनर ने दर्ज किया कि {brand} COD ऑर्डर अस्वीकार कर दिया गया। कृपया पुष्टि करें कि आप यह ऑर्डर प्राप्त करना चाहते हैं या इसे रद्द कर वापस भेज दें।",
+        "ta": "அன்புள்ள வாடிக்கையாளரே, உங்கள் {brand} COD ஆர்டர் மறுக்கப்பட்டதாகப் பதிவு செய்யப்பட்டுள்ளது. இந்த ஆர்டரைப் பெற விரும்புகிறீர்களா அல்லது ரத்து செய்து திருப்பி அனுப்ப வேண்டுமா என்பதை உறுதிப்படுத்தவும்.",
+    },
+}
+
+
+def opener(reason_code: str, lang: str | None, brand: str = "Dellivery", tone: str = "friendly") -> str:
     ln = _norm_lang(lang)
-    bucket = _OPENERS.get(reason_code, _OPENERS["CUSTOMER_NOT_REACHABLE"])
+    table = _FORMAL_OPENERS if tone == "formal" else _OPENERS
+    bucket = table.get(reason_code, table["CUSTOMER_NOT_REACHABLE"])
     if ln == "bilingual":
         en_txt = bucket["en"].format(brand=brand)
         hi_txt = bucket["hi"].format(brand=brand)

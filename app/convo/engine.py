@@ -115,6 +115,29 @@ class Engine:
         cfg = self._brand_cfg(brand)
         return int(cfg.get("max_reattempt_days", 3))
 
+    def _tone(self, brand: str) -> str:
+        cfg = self._brand_cfg(brand)
+        return str(cfg.get("tone") or "friendly")
+
+    def _allowed_languages(self, brand: str) -> list[str] | None:
+        cfg = self._brand_cfg(brand)
+        langs = cfg.get("languages")
+        if not langs:
+            return None
+        return [str(x) for x in langs]
+
+    def _resolve_reply_lang(self, brand: str, requested_lang: str | None) -> str:
+        allowed = self._allowed_languages(brand)
+        if not allowed:
+            return requested_lang if requested_lang in ("en", "hi", "ta", "hinglish") else "bilingual"
+        if requested_lang in (None, "", "bilingual"):
+            if "en" in allowed and "hi" in allowed:
+                return "bilingual"
+            return allowed[0]
+        if requested_lang in allowed:
+            return requested_lang
+        return allowed[0]
+
     def _client_for(self, cid: str, explicit_key: str | None = None) -> Any:
         key = explicit_key or self._tms_keys.get(cid) or self._default_tms_key
         if not key:
@@ -154,8 +177,10 @@ class Engine:
 
         cust = ndr.get("customer") or {}
         pref_lang = cust.get("preferred_language")
-        lang = pref_lang if pref_lang in ("en", "hi", "ta", "hinglish") else "bilingual"
+        raw_lang = pref_lang if pref_lang in ("en", "hi", "ta", "hinglish") else None
         brand = str(ndr.get("brand") or "Dellivery")
+        lang = self._resolve_reply_lang(brand, raw_lang)
+        tone = self._tone(brand)
         reason_code = str(ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE")
         addr = ndr.get("address") or {}
         city = str(addr.get("city") or "")
@@ -188,7 +213,7 @@ class Engine:
             self._db.add_event(cid, ts, "OPTED_OUT_ALREADY", "blocked outbound")
             return cid, []
 
-        opener_text = templates.opener(reason_code, lang, brand=brand)
+        opener_text = templates.opener(reason_code, lang, brand=brand, tone=tone)
         sent = self._safe_reply(cid, opener_text, lang, ts)
         return cid, [sent]
 
@@ -212,7 +237,8 @@ class Engine:
         if parse.is_stop(text):
             if conv.state == "OPTED_OUT":
                 return []
-            reply_lang = parse.detect_language(text) if conv.language == "bilingual" else conv.language
+            detected_stop_lang = parse.detect_language(text) if conv.language == "bilingual" else conv.language
+            reply_lang = self._resolve_reply_lang(conv.brand, detected_stop_lang)
             if reply_lang == "bilingual":
                 reply_lang = "en"
             return self._do_opt_out(conv, reply_lang, ts)
@@ -247,12 +273,13 @@ class Engine:
                 output_tokens=conv.output_tokens + nlu_res.output_tokens,
             )
 
-        # Lock language on first customer reply; follow clear script switch later.
+        # Lock language on first customer reply; follow clear script switch later, clamped to brand languages.
         lang = conv.language
         if conv.language in ("bilingual", "") or nlu_res.language in ("hi", "ta", "hinglish"):
             lang = nlu_res.language
         elif nlu_res.language == "en" and conv.language == "en":
             lang = "en"
+        lang = self._resolve_reply_lang(conv.brand, lang)
         if lang != conv.language:
             self._db.update_conversation(cid, language=lang)
             conv.language = lang
@@ -626,8 +653,9 @@ class Engine:
                 continue
             elapsed_min = (ts - conv.created_at) / 60.0
             if conv.state == "OPENED" and elapsed_min >= self._reminder_min:
-                text = templates.reminder(conv.reason_code, conv.language)
-                msg = self._safe_reply(conv.cid, text, conv.language, ts)
+                r_lang = self._resolve_reply_lang(conv.brand, conv.language)
+                text = templates.reminder(conv.reason_code, r_lang)
+                msg = self._safe_reply(conv.cid, text, r_lang, ts)
                 self._db.update_conversation(conv.cid, state="REMINDED", reminder_sent_at=ts, updated_at=ts)
                 self._db.add_event(conv.cid, ts, "REMINDER_SENT", f"after={int(elapsed_min)}m")
                 sent.append((conv.cid, msg))
