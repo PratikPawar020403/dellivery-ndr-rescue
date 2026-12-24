@@ -18,9 +18,9 @@ services:
       - key: EVAL_HOOKS
         value: "1"
       - key: POLL_ENABLED
-        value: "0"
+        value: "1"
       - key: POLL_MAX_NEW
-        value: "3"
+        value: "2"
       - key: CONSOLE_TOKEN
         sync: false
       - key: DB_PATH

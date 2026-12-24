@@ -215,16 +215,19 @@ class TmsClient:
 
     # ---- Read methods -------------------------------------------------------
 
+    def list_open_ndrs_page(self, page: int = 1, per_page: int = 50) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v1/ndr",
+            params={"status": "open", "page": page, "per_page": per_page},
+        )
+
     def list_open_ndrs(self, per_page: int = 50) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         page: int | None = 1
         while page is not None:
-            data = self._request(
-                "GET",
-                "/v1/ndr",
-                params={"status": "open", "page": page, "per_page": per_page},
-            )
+            data = self.list_open_ndrs_page(page=page, per_page=per_page)
             items = data.get("data") or []
             for item in items:
                 ndr_id = item.get("ndr_id")

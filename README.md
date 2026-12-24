@@ -42,8 +42,8 @@ Set `EVAL_HOOKS=1` in `.env` or the shell to enable the evaluation endpoints:
 | `GEMINI_API_KEY` | *(unset)* | Gemini key (falls back to rules-only if unset) |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Configurable Gemini Flash model |
 | `EVAL_HOOKS` | `0` | Set to `1` to enable `/api/eval/*` |
-| `POLL_ENABLED` | `0` | Set to `1` to enable background NDR polling |
-| `POLL_MAX_NEW` | `3` | Max new conversations started per poll cycle |
+| `POLL_ENABLED` | `0` (`"1"` in `render.yaml`) | Set to `1` to enable background paged NDR polling |
+| `POLL_MAX_NEW` | `3` (`"2"` in `render.yaml`) | Max new conversations started per poll cycle (max 2 list pages per cycle; resumes from saved page cursor and wraps after last page — new NDRs behind a large backlog can take several cycles to be reached) |
 | `CONSOLE_TOKEN` | *(unset)* | Protects `/api/console/*` when set |
 | `DB_PATH` | `ndr_rescue.db` | SQLite database file path |
 | `REMINDER_AFTER_MINUTES` | `30` | Minutes before sending one reminder |
