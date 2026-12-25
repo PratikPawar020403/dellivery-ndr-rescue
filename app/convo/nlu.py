@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable
@@ -117,16 +118,21 @@ class Nlu:
             slots["pincode"] = pin
 
         # 3. Decide whether to consult the model (at most once per turn).
-        # M6: NEVER send any message that may contain an address to the third-party model.
+        # M6: NEVER send any message that may contain an address, any digit (any script),
+        # or more than 6 words to the third-party model.
         may_be_address = (
             reason_code == "ADDRESS_ISSUE"
             or collecting_address
             or rule_intent == "provide_address"
             or parse.looks_like_address(text)
         )
+        has_digit = any(ch.isdigit() or unicodedata.category(ch) == "Nd" for ch in text)
+        too_long = len(text.split()) > 6
         should_call_llm = (
             self._llm is not None
             and not may_be_address
+            and not has_digit
+            and not too_long
             and ((not self._rules_first) or (rule_intent == "unclear"))
         )
 
