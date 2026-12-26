@@ -3,20 +3,17 @@
 An agent that rescues failed COD deliveries: it messages the customer, agrees what to do, and writes the result to the TMS.
 
 ```mermaid
-flowchart LR
-  TMS[Mock TMS] -- paged polling --> P[Poller]
-  C[Customer web chat] <--> API[FastAPI]
-  EH[Eval hooks] --> API
-  OPS[Ops console] <--> API
-  P --> E[Conversation engine]
-  API --> E
-  E --> R[Rules and parsers]
-  R -. only if unsure and safe to send .-> M[Masker] -.-> LLM[Gemini: classify only]
-  E --> T[Templates and promise guard]
-  E --> W[Write service]
-  W -- idempotency key, then read back --> TMS
-  E --> DB[(SQLite)]
-  W --> DB
+flowchart TD
+  TMS[Failed delivery in TMS] --> P[Poller]
+  C[Customer web chat] <--> E[Conversation engine]
+  P --> E
+  OPS[Ops console: human takeover] <--> E
+  E --> U[Understand: rules first, AI if unsure]
+  E --> R[Reply: ready-made text]
+  E --> S[Save: idempotency key, then read back]
+  U -. only safe messages .-> G[Gemini]
+  S --> T[TMS updated]
+  E --> DB[(SQLite: records every step)]
 ```
 
 ## One failed delivery
