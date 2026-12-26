@@ -119,7 +119,7 @@ python -m pytest
 ## How AI was used
 
 - **Google Antigravity** wrote the application code.
-- **Claude** helped plan, probed the API's behaviour with me, drafted the discovery note, spec and documents, wrote most of the tests and reviewed the code commits.
+- **Claude** helped plan, probed the API's behaviour with me, wrote most of the tests and helped in reviewing the code.
 - **I** ran the sandbox and live checks, deployed, and moved work between the two.
 
 ### Log (from the commit history)
