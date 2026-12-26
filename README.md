@@ -13,7 +13,7 @@ flowchart LR
   P --> E[Conversation engine]
   API --> E
   E --> R[Rules and parsers]
-  R -. unclear and no address .-> M[Masker] -.-> LLM[Gemini: classify only]
+  R -. only if unsure and safe to send .-> M[Masker] -.-> LLM[Gemini: classify only]
   E --> T[Templates and promise guard]
   E --> W[Write service]
   W -- idempotency key, then read back --> TMS
@@ -30,14 +30,39 @@ flowchart LR
 | Confirm before every write (STOP excepted) | A misread date or address is caught by the customer | One extra turn |
 | Idempotency key from AWB, action and payload, then read back | The TMS can apply a write and lose the response | Extra reads against the request limit |
 | Polling, not webhooks | Webhook delivery was not verified | Slower to notice new NDRs behind a large backlog |
-| No model call when a message may hold an address | Addresses must not reach a third party | Those messages rely on rules alone |
+| No model call if a message has an address word, a number or more than 6 words | Addresses must not reach a third party | Those messages rely on rules alone; detection is not complete |
 
 More: [safety](docs/safety.md), [evaluation and cost](docs/eval-report.md), [discovery](docs/discovery.md).
+
+## Test logins
+
+Live app: https://dellivery-ndr-rescue-rxge.onrender.com (free hosting, so the first load can be slow)
+
+- **Customer chat:** no login. Press "Try the demo" on the home page.
+- **Ops console:** `/console`, with the public demo token `demo02` (also shown on the home page). Test data only.
+
+## Feature status
+
+| Item | Status | Note |
+|---|---|---|
+| M1 Discovery note | Done | [docs/discovery.md](docs/discovery.md) |
+| M2 TMS integration | Done | Retries, rate limit, pagination, idempotent writes |
+| M3 Conversation agent | Done, with limits | Hindi conversation and the 30-minute reminder tested against a fake TMS only. An address update does not then ask for a delivery slot |
+| M4 Write-back and timeline | Done | A lost response is tested against a fake TMS only |
+| M5 Ops console | Done | Filters, takeover, metrics |
+| M6 Safety | Done, with limits | Address detection is partial, see [safety](docs/safety.md) |
+| G1 Eval and cost | Done | 300/300 on samples the rules were tuned on, not real-world accuracy |
+| G2 Brand config | Done | `brands.yaml` |
+| Bonus: Hindi and Tamil script | Done | |
+| Bonus: pincode serviceability check | Done | |
+| Bonus: voice call | Not built | |
+| Real WhatsApp | Not built | Web chat stands in for it |
 
 ## Run locally
 
 ```bash
 pip install -r requirements.txt
+cp .env.example .env   # Windows: copy .env.example .env
 uvicorn app.server:app --host 0.0.0.0 --port 8000
 ```
 
@@ -94,7 +119,17 @@ python -m pytest
 ## How AI was used
 
 - **Google Antigravity** wrote the application code.
-- **Claude** helped plan, probed the API's behaviour with me, wrote most of the tests and helped in overall planning .
+- **Claude** helped plan, probed the API's behaviour with me, drafted the discovery note, spec and documents, wrote most of the tests and reviewed the code commits.
 - **I** ran the sandbox and live checks, deployed, and moved work between the two.
 
-Each step was accepted only after the tests passed on a separate checkout.
+### Log (from the commit history)
+
+| Date | Work | Checked by |
+|---|---|---|
+| 22 Dec | Docs, acceptance tests, TMS client, safe writes, parsers | Tests |
+| 23 Dec | Parser fixes, conversation engine | Added tests for unseen phrasings |
+| 24 Dec | Web app, console, operator rules, brand config, poller, address safety | Tests and live sandbox checks |
+| 25 Dec | Demo home page, stricter model gate | Tests, live demo booking, 30-message address check |
+| 26 Dec | Architecture and submission docs | Read against the repo |
+
+Code changes were accepted after the tests passed on a separate checkout.

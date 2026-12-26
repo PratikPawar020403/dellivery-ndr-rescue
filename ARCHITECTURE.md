@@ -47,7 +47,27 @@ flowchart LR
 - A message goes to the model only if it has no address sign, no number and at most 6 words.
 - A TMS success reply is not trusted until the shipment is read back.
 
-Trade-offs are in the [README](README.md). See also [safety](docs/safety.md) and [evaluation](docs/eval-report.md).
+## Data model
+SQLite, four tables. `cid` is the conversation ID.
+
+| Table | One row is | Main columns |
+|---|---|---|
+| `conversations` | One NDR being handled | `cid`, `ndr_id` (unique), `awb`, `brand`, `reason_code`, `state`, `mode`, `language`, `opted_out`, `pending_action`, `draft` |
+| `messages` | One chat message | `cid`, `role`, `text`, `at` |
+| `events` | One timeline entry | `cid`, `type`, `detail`, `at` |
+| `write_intents` | One write to the TMS | `key` (idempotency key), `awb`, `action`, `payload`, `status`, `error_code` |
+
+## Trade-offs
+| Choice | Gain | Cost |
+|---|---|---|
+| Rules first, model only classifies | Cannot invent a promise or a booking | New phrasings can be missed |
+| Fixed reply templates | Predictable in every language | Sounds less natural |
+| Confirm before writing (STOP excepted) | Customer catches a misread | One extra turn |
+| Read back after writing | A false success is not reported | More TMS requests |
+| Polling, not webhooks | Does not depend on unverified webhooks | Slower to notice new NDRs |
+| SQLite | No setup | Resets on restart on free hosting |
+
+See also [safety](docs/safety.md) and [evaluation](docs/eval-report.md).
 
 ## Limits
 SQLite on free hosting resets on restart. Channels are simulated: no real WhatsApp. Address detection is not complete.
